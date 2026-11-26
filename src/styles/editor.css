@@ -535,7 +535,9 @@
   padding-left: 1.4em;
 }
 
-.editor-body .tiptap li > p {
+.editor-body .tiptap li > p,
+.editor-body .tiptap ul[data-type="taskList"] > li > div > p,
+.conflict-body ul[data-type="taskList"] > li > div > p {
   margin: 0;
 }
 

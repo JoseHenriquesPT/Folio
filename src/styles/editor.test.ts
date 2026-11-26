@@ -61,6 +61,24 @@ describe("note content width", () => {
     expect(cssRule(editorCss, ".editor-body .tiptap blockquote"))
       .toContain("padding-left: 1em");
   });
+
+  it("removes paragraph margins inside bullet and checklist rows", () => {
+    expect(cssRule(editorCss, ".editor-body .tiptap li > p")).toContain(
+      "margin: 0"
+    );
+    expect(
+      cssRule(
+        editorCss,
+        '.editor-body .tiptap ul[data-type="taskList"] > li > div > p'
+      )
+    ).toContain("margin: 0");
+    expect(
+      cssRule(
+        editorCss,
+        '.conflict-body ul[data-type="taskList"] > li > div > p'
+      )
+    ).toContain("margin: 0");
+  });
 });
 
 // Task items are laid out as label + text on one row. The selectors must key

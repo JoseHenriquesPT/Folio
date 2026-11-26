@@ -6,6 +6,10 @@ let editor: Editor | null = null;
 
 const TASK_LIST_HTML =
   '<ul data-type="taskList"><li data-type="taskItem" data-checked="true"><p>Done</p></li></ul>';
+const BULLET_LIST_WITH_MIDDLE_LINE =
+  "<ul><li><p>First</p></li><li><p>Middle</p></li><li><p>Last</p></li></ul>";
+const TASK_LIST_WITH_MIDDLE_LINE =
+  '<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>First</p></li><li data-type="taskItem" data-checked="false"><p>Middle</p></li><li data-type="taskItem" data-checked="false"><p>Last</p></li></ul>';
 
 function roundTrip(html: string): string {
   editor = new Editor({ extensions: createEditorExtensions(), content: html });
@@ -91,6 +95,35 @@ describe("editor HTML round-trip", () => {
     );
     expect(html).toContain('src="https://example.com/photo.png"');
     expect(html).toContain('alt="Photo"');
+  });
+});
+
+describe("list spacing after deleting a line", () => {
+  it.each([
+    ["bullet points", BULLET_LIST_WITH_MIDDLE_LINE],
+    ["checklists", TASK_LIST_WITH_MIDDLE_LINE],
+  ])("keeps %s rows intact when the middle line is deleted", (_kind, content) => {
+    editor = new Editor({ extensions: createEditorExtensions(), content });
+
+    let middleTextPosition = -1;
+    editor.state.doc.descendants((node, position) => {
+      if (node.isText && node.text === "Middle") {
+        middleTextPosition = position;
+      }
+    });
+    expect(middleTextPosition).toBeGreaterThan(-1);
+
+    editor.commands.setTextSelection({
+      from: middleTextPosition,
+      to: middleTextPosition + "Middle".length,
+    });
+    editor.commands.deleteSelection();
+
+    const rows = editor.view.dom.querySelectorAll("li");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]?.querySelector("p")?.textContent).toBe("First");
+    expect(rows[1]?.querySelector("p")?.textContent).toBe("");
+    expect(rows[2]?.querySelector("p")?.textContent).toBe("Last");
   });
 });
 
