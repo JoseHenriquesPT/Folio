@@ -1463,6 +1463,14 @@ known nit: on phone width, closing a dialog that was opened from the drawer
 leaves focus on the page body, because the trigger sits in the now
 `visibility: hidden` drawer; the desktop path returns focus correctly.
 
+**Shipped 2026-12-01**: committed `dd83262` and pushed, then deployed from a
+clean worktree at that commit (the shared tree held the parallel
+EditorToolbar/TableDialog work) → READY, `target production`, aliased
+`folio-ten-mauve.vercel.app` (`dpl_GfkNWpxrgTuqdNGvvK9cxJ1VSsMV`). The served
+bundle carries the menu labels, the row trigger and its CSS, has no
+`table-form` (the parallel work did not ship), no `service_role`, and keeps
+CSP, no-cache and the deep route intact.
+
 ---
 
 ## 11. Test strategy
