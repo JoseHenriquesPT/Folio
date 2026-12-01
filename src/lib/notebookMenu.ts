@@ -1,6 +1,6 @@
 import type { ActionMenuItem } from "./actionMenu";
 
-export type NotebookMenuAction = "open" | "archive" | "unarchive" | "manage";
+export type NotebookMenuAction = "create" | "rename" | "move" | "share" | "archive" | "delete";
 
 export type NotebookMenuItem = ActionMenuItem<NotebookMenuAction>;
 
@@ -21,9 +21,11 @@ export function notebookMenuItems(
   if (notebook.owner_id !== currentUserId) return [];
 
   return [
-    { id: "open", label: "Open" },
-    { id: "archive", label: "Archive all notes" },
-    { id: "unarchive", label: "Unarchive all notes" },
-    { id: "manage", label: "Manage notebooks…" },
+    { id: "create", label: "New sub-notebook…" },
+    { id: "rename", label: "Rename…" },
+    { id: "move", label: "Move to…" },
+    { id: "share", label: "Share…" },
+    { id: "archive", label: "Archive or restore…" },
+    { id: "delete", label: "Delete notebook…", tone: "danger" },
   ];
 }

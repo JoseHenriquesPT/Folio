@@ -29,6 +29,7 @@ const notebooks = [
 function renderTree({
   collapsed = new Set<string>(),
   activeId = null,
+  menuNotebookId,
   onToggleCollapse = vi.fn(),
   onDrop = vi.fn(),
   onActions = vi.fn(),
@@ -38,6 +39,7 @@ function renderTree({
 }: {
   collapsed?: ReadonlySet<string>;
   activeId?: string | null;
+  menuNotebookId?: string;
   onToggleCollapse?: (id: string) => void;
   onDrop?: (plan: unknown) => void;
   onActions?: (notebook: NotebookRow, anchor: ActionAnchor) => void;
@@ -51,6 +53,7 @@ function renderTree({
         notebooks={list}
         rows={visibleNotebookRows(buildNotebookTree(list), collapsed)}
         activeId={activeId}
+        menuNotebookId={menuNotebookId}
         collapsed={collapsed}
         onToggleCollapse={onToggleCollapse}
         onDrop={onDrop}
@@ -101,6 +104,36 @@ describe("NotebookTree", () => {
     expect(screen.getByRole("button", { name: "Move Personal" })).toBeTruthy();
   });
 
+  it("gives every owned notebook a keyboard-reachable actions button", () => {
+    const onActions = vi.fn();
+    renderTree({ onActions });
+
+    const trigger = screen.getByRole("button", { name: "Actions for Work" });
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(trigger);
+
+    expect(onActions).toHaveBeenCalledOnce();
+    expect(onActions.mock.calls[0][0]).toMatchObject({ id: "root" });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("marks the notebook whose menu is open", () => {
+    renderTree({ menuNotebookId: "root" });
+
+    expect(
+      screen
+        .getByRole("button", { name: "Actions for Work" })
+        .getAttribute("aria-expanded")
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "Actions for Personal" })
+        .getAttribute("aria-expanded")
+    ).toBe("false");
+  });
+
   it("shows a badge with its tooltip", () => {
     renderTree({
       badges: new Map([
@@ -123,7 +156,9 @@ describe("NotebookTree", () => {
     const shared = screen.getByRole("link", { name: "Theirs" });
     expect(shared.getAttribute("data-drop-kind")).toBeNull();
     expect(screen.queryByRole("button", { name: "Move Theirs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for Theirs" })).toBeNull();
     expect(screen.getByRole("button", { name: "Move Work" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Actions for Work" })).toBeTruthy();
   });
 
   it("opens an owned notebook's menu on right-click at the pointer", () => {

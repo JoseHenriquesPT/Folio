@@ -11,7 +11,6 @@ import { reorderNotebooks } from "../db/notebooks";
 import { useSupabase } from "../db/SupabaseProvider";
 import { useContextMenuSuppress } from "../hooks/useContextMenuSuppress";
 import { useLastLocation } from "../hooks/useLastLocation";
-import { useNotebookArchive } from "../hooks/useNotebookArchive";
 import { useNotebookCollapse } from "../hooks/useNotebookCollapse";
 import type { ActionAnchor } from "../lib/actionMenu";
 import { toMessage } from "../lib/errors";
@@ -31,9 +30,8 @@ import { displayName, initials } from "../lib/user";
 import ActionMenu from "./ActionMenu";
 import Brand from "./Brand";
 import { useCommandPalette } from "./CommandPaletteProvider";
-import { useConfirm } from "./ConfirmProvider";
 import NavIcon, { type NavIconName } from "./NavIcon";
-import NotebookDialog from "./NotebookDialog";
+import NotebookDialog, { type NotebookDialogRequest } from "./NotebookDialog";
 import NotebookTree from "./NotebookTree";
 import { notebookBadges } from "../lib/notebookShares";
 import { SidebarDrawerContext } from "./SidebarDrawerContext";
@@ -65,24 +63,23 @@ export default function AppShell() {
   const { collapsed, toggle: toggleCollapsed } = useNotebookCollapse();
   useLastLocation(session.user.id);
   const toast = useToast();
-  const confirm = useConfirm();
   const { open: openPalette } = useCommandPalette();
   const { mode, palette, setMode, setPalette } = useTheme();
   const [signingOut, setSigningOut] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [notebookDialogOpen, setNotebookDialogOpen] = useState(false);
+  const [notebookDialog, setNotebookDialog] = useState<NotebookDialogRequest | null>(null);
+  const closeNotebookDialog = () => setNotebookDialog(null);
   const [tagDialogOpen, setTagDialogOpen] = useState(false);
   const [movingNotebook, setMovingNotebook] = useState(false);
   const [notebookMenu, setNotebookMenu] = useState<{
     notebook: NotebookRow;
     anchor: ActionAnchor;
   } | null>(null);
-  const setArchivedNotes = useNotebookArchive({
-    client,
-    toast,
-    confirm,
-    onChanged: refreshNotebooks,
-  });
+  const notebookMenuRequest = useMemo(() => notebookMenu && ({
+    label: notebookMenu.notebook.name,
+    anchor: notebookMenu.anchor,
+    items: notebookMenuItems(notebookMenu.notebook, session.user.id),
+  }), [notebookMenu, session.user.id]);
 
   const name = displayName(session);
   const email = session.user.email ?? "";
@@ -163,13 +160,13 @@ export default function AppShell() {
   }, [location.pathname, location.search]);
 
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!drawerOpen || notebookMenu || notebookDialog) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setDrawerOpen(false);
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [drawerOpen]);
+  }, [drawerOpen, notebookMenu, notebookDialog]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -218,22 +215,9 @@ export default function AppShell() {
 
   function handleNotebookAction(action: NotebookMenuAction) {
     const target = notebookMenu?.notebook;
-    if (!target) return;
-
-    switch (action) {
-      case "open":
-        navigate(`/?notebook=${target.id}`);
-        break;
-      case "archive":
-      case "unarchive":
-        setDrawerOpen(false);
-        void setArchivedNotes(target, action === "archive");
-        break;
-      case "manage":
-        setDrawerOpen(false);
-        setNotebookDialogOpen(true);
-        break;
-    }
+    if (target?.owner_id !== session.user.id) return;
+    setDrawerOpen(false);
+    setNotebookDialog({ action, target });
   }
 
   return (
@@ -330,9 +314,12 @@ export default function AppShell() {
             <button
               type="button"
               className="icon-button"
-              aria-label="Manage notebooks"
-              title="Manage notebooks"
-              onClick={() => setNotebookDialogOpen(true)}
+              aria-label="New notebook"
+              title="New notebook"
+              onClick={() => {
+                setDrawerOpen(false);
+                setNotebookDialog({ action: "create", target: null });
+              }}
             >
               <NavIcon name="plus" />
             </button>
@@ -346,6 +333,7 @@ export default function AppShell() {
                 notebooks={notebooks}
                 rows={notebookRows}
                 activeId={notebookParam}
+                menuNotebookId={notebookMenu?.notebook.id}
                 collapsed={collapsed}
                 currentUserId={session.user.id}
                 badges={notebookBadgeMap}
@@ -440,25 +428,31 @@ export default function AppShell() {
       </main>
 
       <ActionMenu<NotebookMenuAction>
-        request={
-          notebookMenu
-            ? {
-                label: notebookMenu.notebook.name,
-                anchor: notebookMenu.anchor,
-                items: notebookMenuItems(
-                  notebookMenu.notebook,
-                  session.user.id
-                ),
-              }
-            : null
-        }
+        request={notebookMenuRequest}
         onSelect={handleNotebookAction}
         onClose={() => setNotebookMenu(null)}
       />
-      <NotebookDialog
-        open={notebookDialogOpen}
-        onClose={() => setNotebookDialogOpen(false)}
-      />
+      {notebookDialog ? (
+        <NotebookDialog
+          request={notebookDialog}
+          onClose={closeNotebookDialog}
+          onCreated={(notebook) => {
+            if (notebook.parent_id && collapsed.has(notebook.parent_id)) {
+              toggleCollapsed(notebook.parent_id);
+            }
+            navigate(`/?notebook=${notebook.id}`);
+          }}
+          onMoved={(parentId) => {
+            if (parentId && collapsed.has(parentId)) toggleCollapsed(parentId);
+          }}
+          onDeleted={(id) => {
+            if (notebookParam === id) {
+              params.delete("notebook");
+              navigate({ pathname: location.pathname, search: params.toString() }, { replace: true });
+            }
+          }}
+        />
+      ) : null}
       <TagDialog open={tagDialogOpen} onClose={() => setTagDialogOpen(false)} />
     </div>
   );

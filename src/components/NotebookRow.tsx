@@ -13,6 +13,7 @@ export interface NotebookRowProps {
   hasChildren: boolean;
   collapsed: boolean;
   active: boolean;
+  menuOpen?: boolean;
   owned: boolean;
   badge: NotebookBadge | undefined;
   onToggleCollapse: (notebookId: string) => void;
@@ -30,6 +31,7 @@ export default function NotebookRow({
   hasChildren,
   collapsed,
   active,
+  menuOpen,
   owned,
   badge,
   onToggleCollapse,
@@ -37,13 +39,19 @@ export default function NotebookRow({
   onDragStart,
 }: NotebookRowProps) {
   const linkRef = useRef<HTMLAnchorElement>(null);
+  const actionsRef = useRef<HTMLButtonElement>(null);
   const menuEnabled = owned && Boolean(onActions);
+
+  function openActions(point: ActionAnchor) {
+    actionsRef.current?.focus({ preventScroll: true });
+    onActions?.(node, point);
+  }
 
   useLongPress({
     ref: linkRef,
     enabled: menuEnabled,
     onRelease: (point, dragged) => {
-      if (!dragged) onActions?.(node, point);
+      if (!dragged) openActions(point);
     },
   });
 
@@ -52,7 +60,8 @@ export default function NotebookRow({
       className="notebook-row"
       data-notebook-row
       data-notebook-id={node.id}
-      style={{ paddingLeft: `${depth * 14}px` }}
+      // Cap the indent so deep trees still leave room for the row's controls.
+      style={{ paddingLeft: `${Math.min(depth, 6) * 12}px` }}
     >
       {hasChildren ? (
         <button
@@ -79,7 +88,7 @@ export default function NotebookRow({
           // Shift keeps the browser's own menu, here as everywhere else.
           if (event.shiftKey || !menuEnabled) return;
           event.preventDefault();
-          onActions?.(node, { x: event.clientX, y: event.clientY });
+          openActions({ x: event.clientX, y: event.clientY });
         }}
         {...(owned
           ? {
@@ -97,6 +106,24 @@ export default function NotebookRow({
           </span>
         ) : null}
       </Link>
+
+      {menuEnabled ? (
+        <button
+          ref={actionsRef}
+          type="button"
+          className="notebook-actions-trigger"
+          aria-label={`Actions for ${node.name}`}
+          aria-haspopup="menu"
+          aria-expanded={Boolean(menuOpen)}
+          title="Notebook actions"
+          onClick={(event) => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            openActions({ x: rect.right, y: rect.bottom });
+          }}
+        >
+          <span aria-hidden="true">⋯</span>
+        </button>
+      ) : null}
 
       {owned ? (
         <button

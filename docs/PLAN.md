@@ -1413,6 +1413,56 @@ Supabase's default 5432x ports, so local acceptance used temporary 5532x ports
 in `supabase/config.toml`; the file was restored to its committed values after
 the run. Nothing was committed or deployed.
 
+### Notebook UI redesign around the + button (2026-12-01)
+
+Owner report: the notebook surfaces around the sidebar **+** were "cluttered
+and broken". The `+` opened a Manage notebooks dialog mixing create, share,
+rename, archive and delete with a parent picker. Decisions taken before code:
+`+` creates a top-level notebook only; every owned row gets a keyboard-reachable
+⋯ menu with New sub-notebook…, Rename…, Move to…, Share…, Archive or restore…
+and Delete notebook…; each action opens one focused dialog; right-click and
+long-press stay as shortcuts; shared rows get no owner menu. Move uses a
+destination picker that excludes the notebook and its descendants and asks for
+confirmation; the delete dialog is itself the confirmation (Cancel focused,
+notes move to Unfiled, child notebooks become top-level); the archive dialog
+offers both Archive active notes and Restore archived notes and states that
+only the subtree's notes are affected. Drag-to-reorder and nesting are
+unchanged, so sibling order stays pointer-only while Move to… now gives
+keyboard and screen-reader users a nesting route.
+
+Frontend only, no SQL or migration. `NotebookDialog` was rewritten as the one
+dialog per action; `AppShell` owns the `+`, the row menu host, closing the
+mobile drawer before a dialog opens, expanding a collapsed destination after
+create/move, and clearing the selected notebook after deletion; `NotebookRow`
+adds the ⋯ trigger (`aria-haspopup`, `aria-expanded`) and keeps right-click /
+long-press; `NotebookTree` passes the open-menu id; `ShareDialog` accepts a
+notebook target name and moves initial focus to the email field; `Modal` gained
+optional focus management (initial focus, Tab trap, topmost-dialog Escape
+guard, focus restoration) without changing its default behaviour for note
+dialogs. `useNotebookArchive` and its test were deleted; archive handling lives
+in `NotebookDialog`. The ⋯ trigger is visible on row hover/focus, and always
+visible on coarse pointers and below 860px.
+
+Gates: **915 app tests / 110 files + 39 MCP / 5 files**, typecheck, build.
+Tests were written first and red at each layer; `Modal.test.tsx` is new.
+Browser acceptance used a temporary in-memory harness because Docker Desktop's
+Hyper-V VM could not start (the machine had ~2.7 GB free, below the 3072 MB
+minimum): desktop flows verified `+` create, sub-notebook under a collapsed
+parent (auto-expanded), rename with the current name selected, move out and
+back (self and descendants excluded), archive toast with the notebook name,
+share opening on the notebook with the email field focused, delete cancelled
+and then confirmed, Tab wrapping inside the dialog, Escape closing only the
+topmost dialog, and focus returning to the ⋯ trigger. A 386×840 iframe
+verified the drawer, always-visible triggers, an in-viewport menu, the drawer
+closing behind a full-width bottom-sheet dialog, and no horizontal overflow.
+Harness files were removed afterwards.
+
+Not run: the same flow against local Supabase with two accounts (Docker
+unavailable), long-press on a real touch device, and the installed PWA. One
+known nit: on phone width, closing a dialog that was opened from the drawer
+leaves focus on the page body, because the trigger sits in the now
+`visibility: hidden` drawer; the desktop path returns focus correctly.
+
 ---
 
 ## 11. Test strategy

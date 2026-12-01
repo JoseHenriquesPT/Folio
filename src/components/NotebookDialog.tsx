@@ -1,322 +1,210 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { useSession } from "../auth/session";
 import { useSupabase } from "../db/SupabaseProvider";
 import {
-  createNotebook,
-  deleteNotebook,
-  moveNotebook,
-  renameNotebook,
-  type Notebook,
+  createNotebook, deleteNotebook, renameNotebook, reorderNotebooks,
+  setNotebookArchived, type Notebook,
 } from "../db/notebooks";
 import { toMessage } from "../lib/errors";
-import {
-  buildNotebookTree,
-  flattenNotebookTree,
-  notebookDescendantIds,
-  ownedNotebooks,
-} from "../lib/notebooks";
-import { notebookBadges } from "../lib/notebookShares";
-import { useNotebookArchive } from "../hooks/useNotebookArchive";
-import { useConfirm } from "./ConfirmProvider";
+import { formatNoteCount } from "../lib/format";
+import { notebookBreadcrumb, notebookDescendantIds, ownedNotebooks, planNotebookDrop } from "../lib/notebooks";
+import type { NotebookMenuAction } from "../lib/notebookMenu";
 import Modal from "./Modal";
 import ShareDialog from "./ShareDialog";
 import { useToast } from "./ToastProvider";
 import { useWorkspace } from "./WorkspaceProvider";
 
-function nextPosition(notebooks: Notebook[], parentId: string | null): number {
-  const siblings = notebooks.filter(
-    (notebook) => (notebook.parent_id ?? null) === parentId
-  );
-  return siblings.reduce((max, notebook) => Math.max(max, notebook.position), -1) + 1;
-}
+export type NotebookDialogRequest =
+  | { action: "create"; target: Notebook | null }
+  | { action: Exclude<NotebookMenuAction, "create">; target: Notebook };
+
+const TITLES = {
+  create: "New notebook", rename: "Rename notebook", move: "Move notebook",
+  archive: "Archive or restore", delete: "Delete notebook",
+};
+const SUBMIT_LABELS = {
+  create: "Create notebook", rename: "Save name", move: "Move notebook",
+  delete: "Delete notebook",
+};
 
 export default function NotebookDialog({
-  open,
-  onClose,
+  request, onClose, onCreated, onMoved, onDeleted,
 }: {
-  open: boolean;
+  request: NotebookDialogRequest;
   onClose: () => void;
+  onCreated: (notebook: Notebook) => void;
+  onMoved: (parentId: string | null) => void;
+  onDeleted: (id: string) => void;
 }) {
+  const { action, target } = request;
+  const userId = useSession().user.id;
   const client = useSupabase();
-  const session = useSession();
-  const userId = session.user.id;
   const toast = useToast();
-  const confirm = useConfirm();
-  const {
-    notebooks,
-    notebookShares,
-    sharedOwnerNames,
-    refreshNotebooks,
-  } = useWorkspace();
-  const [newName, setNewName] = useState("");
-  const [newParentId, setNewParentId] = useState("");
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState("");
+  const { notebooks, refreshNotebooks } = useWorkspace();
+  const [name, setName] = useState(action === "rename" ? target.name : "");
+  const [destination, setDestination] = useState(target?.parent_id ?? "");
   const [busy, setBusy] = useState(false);
-  const [shareTarget, setShareTarget] = useState<Notebook | null>(null);
-  const [shareVersion, setShareVersion] = useState(0);
-  const setArchivedNotes = useNotebookArchive({
-    client,
-    toast,
-    confirm,
-    onChanged: refreshNotebooks,
-  });
+  const [error, setError] = useState("");
 
-  const rows = useMemo(
-    () => flattenNotebookTree(buildNotebookTree(notebooks)),
-    [notebooks]
-  );
-  const badges = useMemo(
-    () => notebookBadges(notebooks, notebookShares, userId, sharedOwnerNames),
-    [notebooks, notebookShares, sharedOwnerNames, userId]
-  );
-
-  function parentOptions(excludeId?: string): Notebook[] {
-    const owned = ownedNotebooks(notebooks, userId);
-    if (!excludeId) return owned;
-    const excluded = notebookDescendantIds(notebooks, excludeId);
-    return owned.filter((notebook) => !excluded.has(notebook.id));
+  if (target && target.owner_id !== userId) return null;
+  if (action === "share") {
+    return (
+      <ShareDialog
+        open kind="notebook" targetId={target.id} targetName={target.name}
+        ownerId={target.owner_id} currentUserId={userId} version={0}
+        onClose={onClose} onChanged={refreshNotebooks}
+      />
+    );
   }
 
-  async function handleCreate(event: FormEvent) {
+  const title = action === "create" && target ? "New sub-notebook" : TITLES[action];
+  const owned = ownedNotebooks(notebooks, userId);
+  const excluded = action === "move" ? notebookDescendantIds(owned, target.id) : null;
+  const movePlan = action === "move" && destination !== (target.parent_id ?? "")
+    ? planNotebookDrop(owned, target.id, destination || null, "inside")
+    : null;
+  const cleanName = name.trim();
+
+  async function run(write: () => Promise<() => void>) {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const finish = await write();
+      await refreshNotebooks();
+      onClose();
+      finish();
+    } catch (failure) {
+      setError(toMessage(failure));
+      setBusy(false);
+    }
+  }
+
+  function submit(event: FormEvent) {
     event.preventDefault();
-    const name = newName.trim();
-    if (!name) return;
-
-    setBusy(true);
-    try {
-      await createNotebook(client, {
-        name,
-        parentId: newParentId || null,
-        position: nextPosition(notebooks, newParentId || null),
+    if (action === "create" && cleanName) {
+      void run(async () => {
+        const parentId = target?.id ?? null;
+        const position = owned.reduce(
+          (max, item) => item.parent_id === parentId ? Math.max(max, item.position) : max,
+          -1,
+        ) + 1;
+        const created = await createNotebook(client, { name: cleanName, parentId, position });
+        return () => {
+          toast.push("Notebook created.", "success");
+          onCreated(created);
+        };
       });
-      setNewName("");
-      await refreshNotebooks();
-      toast.push("Notebook created.", "success");
-    } catch (nextError) {
-      toast.push(toMessage(nextError), "error");
-    } finally {
-      setBusy(false);
+    } else if (action === "rename" && cleanName && cleanName !== target.name) {
+      void run(async () => {
+        await renameNotebook(client, target.id, cleanName);
+        return () => toast.push("Notebook renamed.", "success");
+      });
+    } else if (action === "move" && movePlan) {
+      void run(async () => {
+        await reorderNotebooks(client, movePlan.parentId, movePlan.orderedIds);
+        return () => {
+          toast.push(`Notebook moved ${movePlan.label}.`, "success");
+          onMoved?.(movePlan.parentId);
+        };
+      });
+    } else if (action === "delete") {
+      void run(async () => {
+        await deleteNotebook(client, target.id);
+        return () => {
+          toast.push("Notebook deleted. Its notes are in Unfiled.", "success");
+          onDeleted(target.id);
+        };
+      });
     }
   }
 
-  async function handleRename(notebook: Notebook) {
-    const name = editName.trim();
-    if (!name) return;
-
-    setBusy(true);
-    try {
-      await renameNotebook(client, notebook.id, name);
-      setEditingId(null);
-      await refreshNotebooks();
-      toast.push("Notebook renamed.", "success");
-    } catch (nextError) {
-      toast.push(toMessage(nextError), "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleMove(notebook: Notebook, parentId: string | null) {
-    setBusy(true);
-    try {
-      await moveNotebook(client, notebook.id, parentId);
-      await refreshNotebooks();
-      toast.push("Notebook moved.", "success");
-    } catch (nextError) {
-      toast.push(toMessage(nextError), "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleArchive(notebook: Notebook, archived: boolean) {
-    setBusy(true);
-    try {
-      await setArchivedNotes(notebook, archived);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleDelete(notebook: Notebook) {
-    const accepted = await confirm({
-      title: "Delete notebook",
-      message: `Delete “${notebook.name}”? Its notes will move to Unfiled; child notebooks will become top-level.`,
-      confirmLabel: "Delete notebook",
-      tone: "danger",
+  function archiveNotes(archived: boolean) {
+    if (!target) return;
+    void run(async () => {
+      const count = await setNotebookArchived(client, target.id, archived);
+      return () => toast.push(
+        count
+          ? `${archived ? "Archived" : "Restored"} ${formatNoteCount(count)} in “${target.name}”.`
+          : `No ${archived ? "active notes to archive" : "archived notes to restore"} in “${target.name}”.`,
+        count ? "success" : "info",
+      );
     });
-    if (!accepted) return;
+  }
 
-    setBusy(true);
-    try {
-      await deleteNotebook(client, notebook.id);
-      await refreshNotebooks();
-      toast.push("Notebook deleted; notes moved to Unfiled.", "success");
-    } catch (nextError) {
-      toast.push(toMessage(nextError), "error");
-    } finally {
-      setBusy(false);
+  /** The form has nothing to submit until its own field says so. */
+  function submitDisabled(): boolean {
+    if (busy) return true;
+    switch (action) {
+      case "move": return !movePlan;
+      case "create": return !cleanName;
+      case "rename": return !cleanName || cleanName === target.name;
+      default: return false;
     }
   }
 
   return (
-    <Modal open={open} title="Manage notebooks" onClose={onClose}>
-      <form className="inline-form" onSubmit={handleCreate}>
-        <input
-          value={newName}
-          placeholder="New notebook"
-          aria-label="New notebook name"
-          onChange={(event) => setNewName(event.target.value)}
-        />
-        <select
-          value={newParentId}
-          aria-label="Parent notebook"
-          onChange={(event) => setNewParentId(event.target.value)}
-        >
-          <option value="">Top level</option>
-          {parentOptions().map((notebook) => (
-            <option key={notebook.id} value={notebook.id}>
-              {notebook.name}
-            </option>
-          ))}
-        </select>
-        <button type="submit" className="button small primary" disabled={busy || !newName.trim()}>
-          Add
-        </button>
+    <Modal open title={title} onClose={busy ? undefined : onClose} manageFocus>
+      <form className="notebook-form" onSubmit={submit} aria-busy={busy}>
+        {target && (
+          <p className="notebook-form-context">
+            {action === "create" ? "Inside " : ""}
+            <strong>{target.name}</strong>
+          </p>
+        )}
+        {(action === "create" || action === "rename") && (
+          <label>
+            Notebook name
+            <input data-initial-focus value={name} maxLength={120}
+              onFocus={(event) => {
+                if (action === "rename") event.currentTarget.select();
+              }}
+              onChange={(event) => setName(event.target.value)} required />
+          </label>
+        )}
+        {action === "move" && (
+          <>
+            <label>
+              Destination
+              <select data-initial-focus value={destination}
+                onChange={(event) => setDestination(event.target.value)}>
+                <option value="">Top level</option>
+                {owned.filter((item) => !excluded?.has(item.id))
+                  .map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {notebookBreadcrumb(owned, item.id).map((part) => part.name).join(" / ")}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <p className="muted">Moving a notebook can change who has access through its parent.</p>
+          </>
+        )}
+        {action === "delete" && (
+          <p>Notes in this notebook move to Unfiled. Its direct sub-notebooks become top-level notebooks. No notes are deleted.</p>
+        )}
+        {action === "archive" && (
+          <p>This affects this notebook and its sub-notebooks. Trashed notes are left alone, and the notebook stays in the sidebar.</p>
+        )}
+        {error && <p role="alert" className="danger-text">{error}</p>}
+        <div className="notebook-form-actions">
+          <button type="button" className="button ghost" data-initial-focus
+            onClick={onClose} disabled={busy}>Cancel</button>
+          {action === "archive" ? (
+            <>
+              <button type="button" className="button" disabled={busy}
+                onClick={() => archiveNotes(false)}>Restore archived notes</button>
+              <button type="button" className="button primary" disabled={busy}
+                onClick={() => archiveNotes(true)}>Archive active notes</button>
+            </>
+          ) : (
+            <button type="submit" className={`button ${action === "delete" ? "danger" : "primary"}`}
+              disabled={submitDisabled()}>
+              {busy ? "Working…" : SUBMIT_LABELS[action]}
+            </button>
+          )}
+        </div>
       </form>
-
-      {rows.length === 0 ? (
-        <p className="muted">No notebooks yet.</p>
-      ) : (
-        <ul className="manage-list">
-          {rows.map(({ node, depth }) => {
-            const owned = node.owner_id === userId;
-            const badge = badges.get(node.id);
-            return (
-              <li key={node.id} className="manage-row">
-                <div className="manage-name" style={{ paddingLeft: `${depth * 16}px` }}>
-                  {editingId === node.id ? (
-                    <input
-                      value={editName}
-                      aria-label={`Rename ${node.name}`}
-                      onChange={(event) => setEditName(event.target.value)}
-                      autoFocus
-                    />
-                  ) : (
-                    <span>{node.name}</span>
-                  )}
-                  {badge ? (
-                    <span className="badge share" title={badge.title}>
-                      {badge.label}
-                    </span>
-                  ) : null}
-                </div>
-
-                <div className="manage-actions">
-                  {!owned ? null : editingId === node.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="button small primary"
-                        disabled={busy || !editName.trim()}
-                        onClick={() => void handleRename(node)}
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        onClick={() => setEditingId(null)}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        onClick={() => setShareTarget(node)}
-                      >
-                        Share
-                      </button>
-
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        onClick={() => {
-                          setEditingId(node.id);
-                          setEditName(node.name);
-                        }}
-                      >
-                        Rename
-                      </button>
-
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        disabled={busy}
-                        onClick={() => void handleArchive(node, true)}
-                      >
-                        Archive notes
-                      </button>
-
-                      <button
-                        type="button"
-                        className="button small ghost"
-                        disabled={busy}
-                        onClick={() => void handleArchive(node, false)}
-                      >
-                        Unarchive notes
-                      </button>
-
-                      <select
-                        value={node.parent_id ?? ""}
-                        aria-label={`Move ${node.name}`}
-                        disabled={busy}
-                        onChange={(event) =>
-                          void handleMove(node, event.target.value || null)
-                        }
-                      >
-                        <option value="">Top level</option>
-                        {parentOptions(node.id).map((notebook) => (
-                          <option key={notebook.id} value={notebook.id}>
-                            {notebook.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <button
-                        type="button"
-                        className="button small ghost danger-text"
-                        disabled={busy}
-                        onClick={() => void handleDelete(node)}
-                      >
-                        Delete
-                      </button>
-                    </>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <ShareDialog
-        open={shareTarget !== null}
-        kind="notebook"
-        targetId={shareTarget?.id ?? ""}
-        ownerId={shareTarget?.owner_id ?? ""}
-        currentUserId={userId}
-        version={shareVersion}
-        onClose={() => setShareTarget(null)}
-        onChanged={() => {
-          setShareVersion((value) => value + 1);
-          void refreshNotebooks();
-        }}
-      />
     </Modal>
   );
 }

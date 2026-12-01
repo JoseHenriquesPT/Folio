@@ -2,20 +2,24 @@ import { describe, expect, it } from "vitest";
 import { notebookMenuItems } from "./notebookMenu";
 
 describe("notebookMenuItems", () => {
-  it("offers open, archive, unarchive and manage on an owned notebook", () => {
+  it("offers only actions specific to the owned notebook", () => {
     const items = notebookMenuItems({ owner_id: "user-1" }, "user-1");
 
     expect(items.map((item) => item.label)).toEqual([
-      "Open",
-      "Archive all notes",
-      "Unarchive all notes",
-      "Manage notebooks…",
+      "New sub-notebook…",
+      "Rename…",
+      "Move to…",
+      "Share…",
+      "Archive or restore…",
+      "Delete notebook…",
     ]);
     expect(items.map((item) => item.id)).toEqual([
-      "open",
+      "create",
+      "rename",
+      "move",
+      "share",
       "archive",
-      "unarchive",
-      "manage",
+      "delete",
     ]);
   });
 

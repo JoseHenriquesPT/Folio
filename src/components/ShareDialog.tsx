@@ -33,6 +33,7 @@ interface ShareDialogProps {
   open: boolean;
   kind: ShareKind;
   targetId: string;
+  targetName?: string;
   ownerId: string;
   currentUserId: string;
   version: number;
@@ -103,6 +104,7 @@ export default function ShareDialog({
   open,
   kind,
   targetId,
+  targetName,
   ownerId,
   currentUserId,
   version,
@@ -288,7 +290,8 @@ export default function ShareDialog({
   }
 
   return (
-    <Modal open={open} title={copy.title} onClose={onClose}>
+    <Modal open={open} title={copy.title} onClose={onClose} manageFocus={kind === "notebook"}>
+      {targetName && <p className="notebook-form-context"><strong>{targetName}</strong></p>}
       <p className="muted share-intro">{copy.intro}</p>
 
       <form className="inline-form share-form" onSubmit={addRecipient}>
@@ -297,6 +300,7 @@ export default function ShareDialog({
         </label>
         <input
           id="share-email"
+          data-initial-focus
           type="email"
           value={email}
           placeholder="name@example.com"

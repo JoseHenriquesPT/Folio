@@ -15,6 +15,7 @@ interface NotebookTreeProps {
   notebooks: NotebookRowData[];
   rows: VisibleNotebookRow[];
   activeId: string | null;
+  menuNotebookId?: string;
   collapsed: ReadonlySet<string>;
   currentUserId: string;
   badges: ReadonlyMap<string, NotebookBadge>;
@@ -33,6 +34,7 @@ export default function NotebookTree({
   notebooks,
   rows,
   activeId,
+  menuNotebookId,
   collapsed,
   currentUserId,
   badges,
@@ -67,6 +69,7 @@ export default function NotebookTree({
           hasChildren={hasChildren}
           collapsed={collapsed.has(node.id)}
           active={activeId === node.id}
+          menuOpen={menuNotebookId === node.id}
           owned={node.owner_id === currentUserId}
           badge={badges.get(node.id)}
           onToggleCollapse={onToggleCollapse}

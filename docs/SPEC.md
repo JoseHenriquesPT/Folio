@@ -153,14 +153,14 @@ Acceptance criteria are testable and apply to v1 unless marked otherwise.
 
 | ID | Requirement | Acceptance |
 | --- | --- | --- |
-| FR-O1 | Notebooks with optional nesting | Create, rename, move, delete; notebooks reorder and nest by drag (drop before, inside, or after a row) and the tree remembers which notebooks are collapsed; deleting a notebook moves its notes to Unfiled, it does not delete them |
+| FR-O1 | Notebooks with optional nesting | Create, rename, move, delete; every owned row exposes its actions from a ⋯ button (right-click and long-press are shortcuts, shared rows have no owner menu); notebooks reorder and nest by drag (drop before, inside, or after a row) and the tree remembers which notebooks are collapsed; deleting a notebook moves its notes to Unfiled, it does not delete them |
 | FR-O2 | Unfiled inbox | Notes without a notebook appear in Unfiled; new notes default there unless a notebook is active |
 | FR-O3 | Tags | Create, rename, delete tags; add/remove tags per note; tag list shows counts; tags are owner-only even on shared notes |
 | FR-O4 | Views | All notes, Pinned, Shared with me, each notebook, each tag, Archived, Trash |
 | FR-O5 | Card grid and compact list | Both views show title, snippet, tags, updated time, and badges (shared, attachment); choice persists |
 | FR-O6 | Sorting | Updated (default), created, title; pinned always first; direction toggle where meaningful |
 | FR-O7 | Pagination | Notes load in pages (default 30) with infinite scroll; the app never fetches the whole vault into memory |
-| FR-O8 | Bulk notebook archive | Owner can archive or unarchive every active note in a notebook and its sub-notebooks in one confirmed action, from Manage notebooks or the notebook's sidebar menu; trashed notes, other notebooks and other owners are untouched; the action reports how many notes changed |
+| FR-O8 | Bulk notebook archive | Owner can archive or unarchive every active note in a notebook and its sub-notebooks in one confirmed action, from the notebook's ⋯ menu → Archive or restore…; trashed notes, other notebooks and other owners are untouched; the action reports how many notes changed |
 
 ### 6.4 Search
 
