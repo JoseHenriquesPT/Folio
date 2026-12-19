@@ -16,6 +16,7 @@ import ExportPanel from "../components/ExportPanel";
 import ExternalAccessPanel from "../components/ExternalAccessPanel";
 import ExternalAuditPanel from "../components/ExternalAuditPanel";
 import ImportDialog from "../components/ImportDialog";
+import McpSetupGuide from "../components/McpSetupGuide";
 import ThemePicker from "../components/ThemePicker";
 import { useApiAudit } from "../hooks/useApiAudit";
 import { useApiTokens } from "../hooks/useApiTokens";
@@ -242,7 +243,7 @@ export default function SettingsPage() {
 
         {apiTokens.canManage === true ? (
           <section className="card" aria-labelledby="external-access-title">
-            <h2 id="external-access-title">External access</h2>
+            <McpSetupGuide />
             <ExternalAccessPanel controller={apiTokens} />
             <ExternalAuditPanel controller={apiAudit} />
           </section>

@@ -829,6 +829,50 @@ code {
   margin-top: 0;
 }
 
+.external-access-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.mcp-guide-toggle[aria-expanded="true"] {
+  background: var(--surface-muted);
+  color: var(--ink);
+}
+
+.mcp-guide {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.mcp-guide h3 {
+  font-size: 1rem;
+}
+
+.mcp-guide ol {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  padding-inline-start: 1.35em;
+}
+
+.mcp-guide pre {
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  white-space: pre-wrap;
+}
+
+.mcp-guide pre code {
+  padding: 0;
+  background: transparent;
+}
+
 .token-list {
   display: grid;
   gap: 10px;
