@@ -1,5 +1,7 @@
 -- An attachment row reserves space for its uploader before Storage can
 -- accept the object. Preserve existing rows and objects during rollout.
+begin;
+
 lock table public.attachments in share row exclusive mode;
 
 create schema folio_private;
@@ -232,3 +234,5 @@ $$;
 
 revoke all on function public.cancel_attachment_upload(uuid) from public, anon;
 grant execute on function public.cancel_attachment_upload(uuid) to authenticated;
+
+commit;
