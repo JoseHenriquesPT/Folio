@@ -853,6 +853,22 @@ code {
   font-size: 1rem;
 }
 
+.mcp-guide-client {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mcp-guide-client select {
+  min-height: 34px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
 .mcp-guide ol {
   display: grid;
   gap: 8px;

@@ -33,7 +33,25 @@ it("opens and closes the guide and copies config with a token reference", async 
   expect((await screen.findByRole("status")).textContent).toBe(
     "MCP configuration copied."
   );
-  expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+  expect(writeText.mock.calls[0][0]).toBe(
+    [
+      "[mcp_servers.folio]",
+      'command = "node"',
+      'args = ["/absolute/path/to/folio-mcp.cjs"]',
+      'env_vars = ["FOLIO_TOKEN"]',
+      "",
+      "[mcp_servers.folio.env]",
+      'FOLIO_SUPABASE_URL = "https://example.supabase.co"',
+      'FOLIO_SUPABASE_ANON_KEY = "sb_publishable_example"',
+    ].join("\n")
+  );
+  expect(screen.getByText("~/.codex/config.toml")).toBeTruthy();
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Client" }), {
+    target: { value: "copilot" },
+  });
+  fireEvent.click(screen.getByRole("button", copyButton));
+  expect(JSON.parse(writeText.mock.calls[1][0])).toEqual({
     mcpServers: {
       folio: {
         type: "stdio",
