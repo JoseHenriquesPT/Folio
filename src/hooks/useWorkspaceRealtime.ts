@@ -16,34 +16,28 @@ export function useWorkspaceRealtime(
   useEffect(() => {
     if (!enabled) return;
 
+    const refresh = () => onChangeRef.current();
+    let connected = false;
     const channel = client
-      .channel(`workspace-${userId}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "notes" },
-        (payload) => {
-          const change = payload as unknown as PostgresChange<NoteRow>;
-          const row = change.eventType === "DELETE" ? change.old : change.new;
-          if (
-            shouldRefreshList(change.eventType, row.last_edited_by, userId)
-          ) {
-            onChangeRef.current();
-          }
+      .channel(`folio:workspace:${userId}`, { config: { private: true } })
+      .on("broadcast", { event: "note" }, ({ payload }) => {
+        const change = payload as PostgresChange<NoteRow>;
+        const row = change.eventType === "DELETE" ? change.old : change.new;
+        if (shouldRefreshList(change.eventType, row.last_edited_by, userId)) {
+          refresh();
         }
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "note_shares" },
-        () => onChangeRef.current()
-      )
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "notebook_shares" },
-        () => onChangeRef.current()
-      )
-      .subscribe();
+      })
+      .on("broadcast", { event: "note_share" }, refresh)
+      .on("broadcast", { event: "notebook_share" }, refresh)
+      .subscribe((status) => {
+        if (status !== "SUBSCRIBED") return;
+        if (connected) refresh();
+        connected = true;
+      });
+    window.addEventListener("focus", refresh);
 
     return () => {
+      window.removeEventListener("focus", refresh);
       void client.removeChannel(channel);
     };
   }, [client, enabled, userId]);

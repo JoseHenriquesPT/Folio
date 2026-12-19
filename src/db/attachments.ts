@@ -1,6 +1,5 @@
 import type { DbClient } from "./supabase";
 import type { AttachmentRow } from "./database.types";
-import { SIGNED_URL_SECONDS } from "../lib/attachments";
 
 export type Attachment = AttachmentRow;
 
@@ -133,51 +132,6 @@ export async function uploadAttachment(
   return created;
 }
 
-export async function createSignedUrls(
-  client: DbClient,
-  storagePaths: string[],
-  expiresIn = SIGNED_URL_SECONDS
-): Promise<Map<string, string>> {
-  const urls = new Map<string, string>();
-  if (storagePaths.length === 0) return urls;
-
-  const { data, error } = await client.storage
-    .from(ATTACHMENT_BUCKET)
-    .createSignedUrls(storagePaths, expiresIn);
-
-  if (error) throw error;
-
-  for (const item of data ?? []) {
-    if (!item.error && item.path && item.signedUrl) {
-      urls.set(item.path, item.signedUrl);
-    }
-  }
-
-  return urls;
-}
-
-export interface DownloadUrlOptions {
-  expiresIn?: number;
-  downloadName?: string;
-}
-
-export async function createDownloadUrl(
-  client: DbClient,
-  storagePath: string,
-  options: DownloadUrlOptions = {}
-): Promise<string> {
-  const bucket = client.storage.from(ATTACHMENT_BUCKET);
-  const expiresIn = options.expiresIn ?? SIGNED_URL_SECONDS;
-  const { data, error } = options.downloadName
-    ? await bucket.createSignedUrl(storagePath, expiresIn, {
-        download: options.downloadName,
-      })
-    : await bucket.createSignedUrl(storagePath, expiresIn);
-
-  if (error) throw error;
-  return data.signedUrl;
-}
-
 export interface AttachmentUsage {
   totalBytes: number;
   attachmentCount: number;
@@ -198,11 +152,12 @@ export async function getAttachmentUsage(
 /** Reads a private object's bytes back, e.g. to draw on an image offline. */
 export async function downloadAttachmentObject(
   client: DbClient,
-  storagePath: string
+  storagePath: string,
+  signal?: AbortSignal
 ): Promise<Blob> {
   const { data, error } = await client.storage
     .from(ATTACHMENT_BUCKET)
-    .download(storagePath);
+    .download(storagePath, { cacheNonce: crypto.randomUUID() }, { cache: "no-store", signal });
 
   if (error) throw error;
   if (!data) throw new Error("The file could not be downloaded.");
@@ -220,6 +175,7 @@ export async function uploadAttachmentObject(
     {
       contentType: file.type || "application/octet-stream",
       upsert: false,
+      cacheControl: "0",
     }
   );
 

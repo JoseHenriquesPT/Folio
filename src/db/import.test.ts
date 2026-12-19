@@ -568,7 +568,7 @@ describe("runImport", () => {
     });
 
     expect(methodCalls(bucket, "download")).toEqual([
-      [`note-src/${attachmentId}.png`],
+      [`note-src/${attachmentId}.png`, { cacheNonce: expect.any(String) }, { cache: "no-store", signal: undefined }],
     ]);
     expect(methodCalls(attachment, "insert")).toEqual([
       [

@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(71);
+select plan(83);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -192,6 +192,11 @@ select throws_ok(
        'e5555555-5555-4555-8555-555555555501'::uuid,
        1, 'Stale', null) $q$,
   '40001', null, 'a stale version is rejected');
+select throws_ok(
+  $q$ select public.api_update_note(
+       'e5555555-5555-4555-8555-555555555501'::uuid,
+       null, 'Missing version', null) $q$,
+  '22023', 'a positive expected version is required', 'token writes require a version');
 select is(
   (public.api_update_note(
      'e5555555-5555-4555-8555-555555555501'::uuid,
@@ -487,6 +492,51 @@ select is(
   (select has_function_privilege('authenticated',
      'public.api_require_owned_notes(uuid[])', 'execute')),
   false, 'authenticated cannot call api_require_owned_notes');
+
+-- A PostgREST error response commits metering while the failed edit leaves
+-- note content untouched. Switching tokens does not renew the account budget.
+select set_config('request.method', 'POST', true);
+select set_config('request.headers', jsonb_build_object(
+  'x-folio-token', (select token from owner_write_token))::text, true);
+update folio_private.api_account_usage set calls = 4998
+where owner_id = 'a1111111-1111-4111-8111-111111111111' and day = current_date;
+create temp table usage_before_error as
+select calls from public.api_usage
+where token_id = (select id from owner_write_token) and day = current_date;
+
+select is(public.api_update_note(
+  'e5555555-5555-4555-8555-555555555501', null, 'Untouched', null
+) ->> 'code', '22023', 'HTTP requests receive validation errors as responses');
+select is(current_setting('response.status'), '400', 'validation maps to HTTP 400');
+select is((select calls from public.api_usage
+  where token_id = (select id from owner_write_token) and day = current_date
+), (select calls + 1 from usage_before_error), 'the failed request consumes a token call');
+select is((select calls from folio_private.api_account_usage
+  where owner_id = 'a1111111-1111-4111-8111-111111111111' and day = current_date
+), 4999::bigint, 'the failed request consumes an account call');
+select isnt((select title from public.notes
+  where id = 'e5555555-5555-4555-8555-555555555501'), 'Untouched',
+  'the failed edit leaves its write rolled back');
+
+select set_config('request.headers', jsonb_build_object(
+  'x-folio-token', (select token from owner_read_token))::text, true);
+select is(public.api_create_note('Blocked', null) ->> 'code',
+  '42501', 'an authenticated token with the wrong scope is charged and refused');
+select is(public.api_list_tags() ->> 'code', '53400', 'the account cap applies across tokens and tools');
+select is(current_setting('response.status'), '429', 'an exhausted account receives HTTP 429');
+select is((select calls from folio_private.api_account_usage
+  where owner_id = 'a1111111-1111-4111-8111-111111111111' and day = current_date
+), 5000::bigint, 'calls beyond the cap do not increase the counter');
+select set_config('request.headers', jsonb_build_object(
+  'x-folio-token', (select token from owner_write_token),
+  'prefer', 'return=representation, tx=rollback'
+)::text, true);
+select throws_ok($q$ select public.api_list_tags() $q$,
+  '22023', 'rollback preference is not allowed for tool requests',
+  'the caller cannot request rollback to opt out of metering');
+select is((select calls from folio_private.api_account_usage
+  where owner_id = 'a1111111-1111-4111-8111-111111111111' and day = current_date
+), 5000::bigint, 'the refused transaction preference leaves usage unchanged');
 
 select * from finish();
 rollback;

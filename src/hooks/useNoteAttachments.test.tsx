@@ -1,5 +1,5 @@
-﻿import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttachmentRow } from "../db/database.types";
 import { ATTACHMENT_BUCKET } from "../db/attachments";
 import { attachmentRef } from "../lib/attachments";
@@ -8,9 +8,18 @@ import { useNoteAttachments } from "./useNoteAttachments";
 
 const toast = { push: vi.fn() };
 
+const revokeObjectURL = vi.fn();
+
 beforeEach(() => {
   toast.push.mockClear();
+  revokeObjectURL.mockClear();
+  vi.stubGlobal("URL", class extends URL {
+    static createObjectURL = vi.fn(() => "blob:https://example.test/one");
+    static revokeObjectURL = revokeObjectURL;
+  });
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 function attachment(overrides: Partial<AttachmentRow> = {}): AttachmentRow {
   return {
@@ -36,7 +45,7 @@ const options = (db: ReturnType<typeof createFakeDb>, overrides = {}) => ({
 });
 
 describe("useNoteAttachments", () => {
-  it("loads a note's attachments and signs only images", async () => {
+  it("loads a note's attachment images with authenticated downloads", async () => {
     const db = createFakeDb();
     db.queue("attachments", {
       data: [
@@ -50,29 +59,20 @@ describe("useNoteAttachments", () => {
       ],
     });
     const bucket = db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: {
-        data: [
-          {
-            path: "note-1/attachment-1.png",
-            signedUrl: "https://example.test/one",
-            error: null,
-          },
-        ],
-        error: null,
-      },
+      download: { data: new Blob(["pixels"], { type: "image/png" }), error: null },
     });
 
     const { result } = renderHook(() => useNoteAttachments(options(db)));
 
     await waitFor(() => expect(result.current.items).toHaveLength(2));
-    expect(result.current.items[0]?.url).toBe("https://example.test/one");
+    expect(result.current.items[0]?.url).toBe("blob:https://example.test/one");
     expect(result.current.items[0]?.isImage).toBe(true);
     expect(result.current.items[1]?.url).toBeNull();
     expect(result.current.items[1]?.isImage).toBe(false);
     expect(result.current.loadedNoteId).toBe("note-1");
     expect(bucket.calls).toContainEqual({
-      method: "createSignedUrls",
-      args: [["note-1/attachment-1.png"], 3600],
+      method: "download",
+      args: ["note-1/attachment-1.png", { cacheNonce: expect.any(String) }, { cache: "no-store", signal: expect.any(AbortSignal) }],
     });
   });
 
@@ -86,6 +86,23 @@ describe("useNoteAttachments", () => {
     expect(result.current.loading).toBe(false);
     expect(result.current.loadedNoteId).toBeNull();
     expect(db.from).not.toHaveBeenCalled();
+  });
+
+  it("releases private image URLs when the note can no longer be displayed", async () => {
+    const db = createFakeDb();
+    db.queue("attachments", { data: [attachment()] });
+    db.queueStorage(ATTACHMENT_BUCKET, {
+      download: { data: new Blob(["pixels"], { type: "image/png" }), error: null },
+    });
+
+    const { result, rerender } = renderHook(
+      ({ noteId }: { noteId: string | null }) => useNoteAttachments({ ...options(db), noteId }),
+      { initialProps: { noteId: "note-1" as string | null } }
+    );
+    await waitFor(() => expect(result.current.items[0]?.url).toBe("blob:https://example.test/one"));
+    rerender({ noteId: null });
+    expect(result.current.items).toEqual([]);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:https://example.test/one");
   });
 
   it("rejects a file over the limit without calling the database", async () => {
@@ -121,16 +138,7 @@ describe("useNoteAttachments", () => {
     });
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: {
-        data: [
-          {
-            path: "note-1/attachment-1.png",
-            signedUrl: "https://example.test/one",
-            error: null,
-          },
-        ],
-        error: null,
-      },
+      download: { data: new Blob(["pixels"], { type: "image/png" }), error: null },
     });
 
     const file = new File(["hello"], "photo.png", { type: "image/png" });
@@ -143,14 +151,14 @@ describe("useNoteAttachments", () => {
     expect(uploaded).toHaveLength(1);
     expect(uploaded[0]?.file_name).toBe("photo.png");
     expect(result.current.items).toHaveLength(1);
-    expect(result.current.items[0]?.url).toBe("https://example.test/one");
+    expect(result.current.items[0]?.url).toBe("blob:https://example.test/one");
   });
 
   it("does not let a non-owner delete an attachment", async () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: [], error: null },
+      download: { data: null, error: null },
     });
     const { result } = renderHook(() =>
       useNoteAttachments(options(db, { isOwner: false }))
@@ -170,7 +178,7 @@ describe("useNoteAttachments", () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: [], error: null },
+      download: { data: null, error: null },
     });
     const { result } = renderHook(() => useNoteAttachments(options(db)));
     await waitFor(() => expect(result.current.items).toHaveLength(1));
@@ -195,7 +203,7 @@ describe("useNoteAttachments", () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: [], error: null },
+      download: { data: null, error: null },
     });
     const { result } = renderHook(() => useNoteAttachments(options(db)));
     await waitFor(() => expect(result.current.items).toHaveLength(1));
@@ -244,51 +252,33 @@ describe("useNoteAttachments", () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: {
-        data: [
-          {
-            path: "note-1/attachment-1.png",
-            signedUrl: "https://example.test/one",
-            error: null,
-          },
-        ],
-        error: null,
-      },
+      download: { data: new Blob(["pixels"], { type: "image/png" }), error: null },
     });
     const { result } = renderHook(() => useNoteAttachments(options(db)));
     await waitFor(() => expect(result.current.items).toHaveLength(1));
 
     const html = `<img src="${attachmentRef("attachment-1")}">`;
     expect(result.current.resolveHtml(html)).toBe(
-      '<img src="https://example.test/one">'
+      '<img src="blob:https://example.test/one">'
     );
     expect(
-      result.current.restoreHtml('<img src="https://example.test/one">')
+      result.current.restoreHtml('<img src="blob:https://example.test/one">')
     ).toBe(html);
     expect(result.current.imageSrcFor(attachmentRef("attachment-1"))).toBe(
-      "https://example.test/one"
+      "blob:https://example.test/one"
     );
   });
 
-  it("finds the attachment behind a signed URL or a ref", async () => {
+  it("finds the attachment behind an object URL or a ref", async () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: {
-        data: [
-          {
-            path: "note-1/attachment-1.png",
-            signedUrl: "https://example.test/one",
-            error: null,
-          },
-        ],
-        error: null,
-      },
+      download: { data: new Blob(["pixels"], { type: "image/png" }), error: null },
     });
     const { result } = renderHook(() => useNoteAttachments(options(db)));
     await waitFor(() => expect(result.current.items).toHaveLength(1));
 
-    expect(result.current.idForSrc("https://example.test/one")).toBe(
+    expect(result.current.idForSrc("blob:https://example.test/one")).toBe(
       "attachment-1"
     );
     expect(result.current.idForSrc(attachmentRef("attachment-1"))).toBe(
@@ -303,7 +293,7 @@ describe("useNoteAttachments", () => {
     const db = createFakeDb();
     db.queue("attachments", { data: [attachment()] });
     db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: [], error: null },
+      download: { data: null, error: null },
     });
     const { result } = renderHook(() => useNoteAttachments(options(db)));
     await waitFor(() => expect(result.current.items).toHaveLength(1));
@@ -318,7 +308,7 @@ describe("useNoteAttachments", () => {
     );
     expect(bucket.calls).toContainEqual({
       method: "download",
-      args: ["note-1/attachment-1.png"],
+      args: ["note-1/attachment-1.png", { cacheNonce: expect.any(String) }, { cache: "no-store", signal: undefined }],
     });
   });
 });

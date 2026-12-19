@@ -40,7 +40,8 @@ token you use.
 - Tokens are created by the account that uses them, shown once, and stored as
   SHA-256 hashes. They are `read` or `write`, expire, and can be revoked
   immediately.
-- Each token has a daily cap of 5,000 calls.
+- Each account has a daily budget of 5,000 calls shared across its tokens. Failed
+  tool calls with a valid token count toward the budget.
 - The local server uses the public publishable key plus the token header. It
   never receives a service-role key.
 - Every successful write is recorded in the audit log. Updates keep the
@@ -262,7 +263,7 @@ kept only for undo.
 
 ## Limits
 
-- 5,000 calls per token per day.
+- 5,000 calls per account per day and up to 20 active tokens per account.
 - Note bodies are bounded to 1,000,000 characters and titles to 500.
 - Batches are capped at 100 notes/notebooks and 20 tags per call.
 - Attachments are metadata only; the server does not download or upload bytes.

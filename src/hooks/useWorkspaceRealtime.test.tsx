@@ -26,19 +26,21 @@ describe("useWorkspaceRealtime", () => {
     });
 
     const channel = db.channels[0];
-    expect(channel.name).toBe("workspace-user-1");
+    expect(db.channel).toHaveBeenCalledWith(
+      "folio:workspace:user-1", { config: { private: true } }
+    );
     expect(channel.bindings.map((binding) => binding.filter)).toMatchObject([
-      { table: "notes" },
-      { table: "note_shares" },
-      { table: "notebook_shares" },
+      { event: "note" },
+      { event: "note_share" },
+      { event: "notebook_share" },
     ]);
 
     act(() =>
-      channel.bindings[0].callback({
+      channel.bindings[0].callback({ payload: {
         eventType: "UPDATE",
         new: { id: "note-1", last_edited_by: "user-2" },
         old: {},
-      })
+      } })
     );
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -70,11 +72,11 @@ describe("useWorkspaceRealtime", () => {
     });
 
     act(() =>
-      db.channels[0].bindings[0].callback({
+      db.channels[0].bindings[0].callback({ payload: {
         eventType: "UPDATE",
         new: { id: "note-1", last_edited_by: "user-1" },
         old: {},
-      })
+      } })
     );
     expect(onChange).not.toHaveBeenCalled();
   });

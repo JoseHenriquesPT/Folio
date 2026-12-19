@@ -1,6 +1,7 @@
 import { useCallback, useEffect, type ClipboardEvent, type DragEvent } from "react";
 import type { Editor } from "@tiptap/react";
-import { createDownloadUrl } from "../db/attachments";
+import { downloadAttachmentObject } from "../db/attachments";
+import { saveBlob } from "../lib/archive";
 import type { DbClient } from "../db/supabase";
 import {
   attachmentRef,
@@ -50,7 +51,7 @@ export function useAttachmentActions({
     idForSrc,
   } = attachments;
 
-  // Signed URLs expire; swap them for fresh ones without recording an edit.
+  // Resolve attachment refs for display without recording an edit.
   useEffect(() => {
     if (!editor) return;
 
@@ -147,7 +148,7 @@ export function useAttachmentActions({
       if (!accepted) return;
 
       // Restore refs before deleting the row: once the URL is forgotten the
-      // signed URL in the editor can no longer be mapped back to its file.
+      // object URL in the editor can no longer be mapped back to its file.
       const bodyHtml = stripAttachmentRefs(
         restoreHtml(editor?.getHTML() ?? ""),
         item.id
@@ -163,15 +164,8 @@ export function useAttachmentActions({
   const download = useCallback(
     async (item: NoteAttachment) => {
       try {
-        const url = await createDownloadUrl(client, item.storage_path, {
-          downloadName: item.file_name,
-        });
-        const link = document.createElement("a");
-        link.href = url;
-        link.rel = "noopener";
-        document.body.append(link);
-        link.click();
-        link.remove();
+        const blob = await downloadAttachmentObject(client, item.storage_path);
+        saveBlob(blob, item.file_name);
       } catch (nextError) {
         toast.push(toMessage(nextError), "error");
       }

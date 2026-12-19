@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(58);
+select plan(60);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -289,6 +289,22 @@ select is(
   false, 'authenticated cannot read the audit table directly');
 select is((select count(*) from public.api_audit), 0::bigint,
   'the audit table starts empty');
+
+set local "request.jwt.claims" =
+  '{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","role":"authenticated"}';
+insert into public.api_tokens (owner_id, name, token_hash, prefix, scope, expires_at)
+select auth.uid(), 'Quota fixture', encode(extensions.digest('active-' || i, 'sha256'), 'hex'),
+       'folio_pat_active', 'read', now() + interval '30 days'
+from generate_series(1, (select (20 - count(*))::int from public.api_tokens
+  where owner_id = auth.uid() and revoked_at is null and expires_at > now())) i;
+select throws_ok(
+  $q$ select * from public.create_api_token('Extra token', 'read') $q$,
+  '53400', 'active token limit reached (20)', 'one account cannot mint more than 20 active tokens');
+select public.revoke_api_token((select id from public.api_tokens
+  where owner_id = auth.uid() and name = 'Quota fixture' limit 1));
+select lives_ok(
+  $q$ select * from public.create_api_token('Replacement', 'read') $q$,
+  'revoking a token frees a slot for its replacement');
 
 select * from finish();
 rollback;

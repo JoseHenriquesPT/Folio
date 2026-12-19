@@ -1,6 +1,5 @@
 export const ATTACHMENT_REF_PREFIX = "attachment:";
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
-export const SIGNED_URL_SECONDS = 60 * 60;
 
 const INLINE_IMAGE_TYPES = new Set([
   "image/png",
@@ -71,18 +70,6 @@ export function formatBytes(bytes: number): string {
   return `${rounded} ${units[unit]}`;
 }
 
-/**
- * Sign URLs again a few minutes before they expire, but never sooner than
- * half a minute from now.
- */
-export function signedUrlRefreshDelay(
-  expiresInSeconds = SIGNED_URL_SECONDS
-): number {
-  const lifetime = Math.max(0, expiresInSeconds) * 1000;
-  const lead = Math.min(5 * 60 * 1000, lifetime / 2);
-  return Math.max(30 * 1000, lifetime - lead);
-}
-
 const URL_ATTRIBUTE = /(\s(?:src|href)=")([^"]*)(")/gi;
 
 function decodeAttribute(value: string): string {
@@ -99,7 +86,7 @@ function rewriteUrlAttributes(
   });
 }
 
-/** Replace `attachment:<id>` refs with signed URLs for display. */
+/** Replace `attachment:<id>` refs with object URLs for display. */
 export function resolveAttachmentRefs(
   html: string,
   urls: Record<string, string>
@@ -117,7 +104,7 @@ function urlToAttachmentId(urls: Record<string, string>): Map<string, string> {
   return byUrl;
 }
 
-/** Replace known signed URLs with `attachment:<id>` refs before saving. */
+/** Replace known object URLs with `attachment:<id>` refs before saving. */
 export function restoreAttachmentRefs(
   html: string,
   urls: Record<string, string>

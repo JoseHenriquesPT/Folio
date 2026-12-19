@@ -165,7 +165,7 @@ export default function NoteEditor({
 
   const attachments = useNoteAttachments({
     client,
-    noteId: note?.id ?? null,
+    noteId: accessLost ? null : note?.id ?? null,
     canEdit: canEdit && !isTrashed,
     isOwner,
     toast,
@@ -472,10 +472,11 @@ export default function NoteEditor({
     return () => window.clearTimeout(frame);
   }, [isNew, mode, ready]);
 
-  useNoteRealtime(noteId, {
+  useNoteRealtime(userId, noteId, {
     onNoteChange: handleNoteChange,
     onShareChange: handleShareChange,
     onNotebookShareChange: handleNotebookShareChange,
+    onRevalidate: handleNotebookShareChange,
   });
 
   const wasOnline = useRef(online);
@@ -671,15 +672,18 @@ export default function NoteEditor({
 
   // A note re-read after a share event: losing the last permission means the
   // note is gone from this account's reach.
-  function recheckAccess(targetNoteId: string) {
-    void refreshSharePermission(targetNoteId)
-      .then((next) => {
-        if (next) return;
-        setAccessLost(true);
-        toast.push("Access to this note was removed.", "info");
-        onChanged();
-      })
-      .catch(() => {});
+  async function recheckAccess(targetNoteId: string) {
+    try {
+      const readable = await getNote(client, targetNoteId);
+      if (targetNoteId !== noteIdRef.current) return;
+      if (readable && await refreshSharePermission(targetNoteId)) return;
+      if (targetNoteId !== noteIdRef.current) return;
+      setAccessLost(true);
+      toast.push("Access to this note was removed.", "info");
+      onChanged();
+    } catch (error) {
+      if (targetNoteId === noteIdRef.current) toast.push(toMessage(error), "error");
+    }
   }
 
   // A notebook share change (insert, permission update or revoke) may alter
@@ -703,7 +707,7 @@ export default function NoteEditor({
       setRemoteChange(false);
       change({
         title: titleRef.current,
-        bodyHtml: editor?.getHTML() ?? "",
+        bodyHtml: restoreHtml(editor?.getHTML() ?? ""),
       });
       await flush();
       setConflictOpen(false);

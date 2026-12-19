@@ -11,7 +11,6 @@ import {
   nextAttachmentSrc,
   resolveAttachmentRefs,
   restoreAttachmentRefs,
-  signedUrlRefreshDelay,
   stripAttachmentRefs,
 } from "./attachments";
 
@@ -81,17 +80,6 @@ describe("formatBytes", () => {
     expect(formatBytes(1536)).toBe("1.5 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5 MB");
     expect(formatBytes(1024 * 1024 * 1024)).toBe("1 GB");
-  });
-});
-
-describe("signedUrlRefreshDelay", () => {
-  it("refreshes five minutes before a one-hour expiry", () => {
-    expect(signedUrlRefreshDelay(3600)).toBe(55 * 60 * 1000);
-  });
-
-  it("never waits less than thirty seconds", () => {
-    expect(signedUrlRefreshDelay(10)).toBe(30 * 1000);
-    expect(signedUrlRefreshDelay(0)).toBe(30 * 1000);
   });
 });
 

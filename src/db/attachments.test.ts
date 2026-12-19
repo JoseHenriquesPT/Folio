@@ -4,8 +4,6 @@ import {
   ATTACHMENT_BUCKET,
   buildAttachmentPath,
   createAttachment,
-  createDownloadUrl,
-  createSignedUrls,
   deleteAttachment,
   downloadAttachmentObject,
   getAttachmentUsage,
@@ -125,22 +123,6 @@ describe("attachments data layer", () => {
     expect(methodCalls(query, "eq")).toEqual([["id", "attachment-1"]]);
   });
 
-  it("creates a signed download URL", async () => {
-    const db = createFakeDb();
-    const bucket = db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: { signedUrl: "https://example.test/file" }, error: null },
-    });
-
-    await expect(
-      createDownloadUrl(db.client, "note-1/attachment-1.png", { expiresIn: 120 })
-    ).resolves.toBe("https://example.test/file");
-    expect(db.storageFrom).toHaveBeenCalledWith(ATTACHMENT_BUCKET);
-    expect(bucket.calls).toContainEqual({
-      method: "createSignedUrl",
-      args: ["note-1/attachment-1.png", 120],
-    });
-  });
-
   it("uploads an object to the private bucket", async () => {
     const db = createFakeDb();
     const bucket = db.queueStorage(ATTACHMENT_BUCKET, {
@@ -154,7 +136,7 @@ describe("attachments data layer", () => {
       args: [
         "note-1/attachment-1.png",
         file,
-        { contentType: "image/png", upsert: false },
+        { contentType: "image/png", upsert: false, cacheControl: "0" },
       ],
     });
   });
@@ -232,17 +214,6 @@ describe("attachments data layer", () => {
     });
   });
 
-  it("throws storage errors", async () => {
-    const db = createFakeDb();
-    db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: null, error: { message: "nope" } },
-    });
-
-    await expect(
-      createDownloadUrl(db.client, "note-1/attachment-1.png")
-    ).rejects.toMatchObject({ message: "nope" });
-  });
-
   it("downloads a private object as bytes for local editing", async () => {
     const db = createFakeDb();
     const bytes = new Blob(["pixels"], { type: "image/png" });
@@ -255,7 +226,7 @@ describe("attachments data layer", () => {
     ).resolves.toBe(bytes);
     expect(bucket.calls).toContainEqual({
       method: "download",
-      args: ["note-1/attachment-1.png"],
+      args: ["note-1/attachment-1.png", { cacheNonce: expect.any(String) }, { cache: "no-store", signal: undefined }],
     });
   });
 
@@ -289,7 +260,7 @@ describe("attachment upload flow", () => {
       args: [
         "note-1/attachment-1.png",
         file,
-        { contentType: "image/png", upsert: false },
+        { contentType: "image/png", upsert: false, cacheControl: "0" },
       ],
     });
   });
@@ -310,65 +281,6 @@ describe("attachment upload flow", () => {
     expect(methodCalls(insert, "insert")).toHaveLength(1);
     expect(db.rpc).toHaveBeenCalledWith("cancel_attachment_upload", {
       p_attachment_id: "attachment-1",
-    });
-  });
-});
-
-describe("signed URLs", () => {
-  it("signs many objects in one call", async () => {
-    const db = createFakeDb();
-    const bucket = db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: {
-        data: [
-          {
-            path: "note-1/attachment-1.png",
-            signedUrl: "https://example.test/one",
-            error: null,
-          },
-          {
-            path: "note-1/attachment-2.png",
-            signedUrl: null,
-            error: "missing",
-          },
-        ],
-        error: null,
-      },
-    });
-
-    const urls = await createSignedUrls(
-      db.client,
-      ["note-1/attachment-1.png", "note-1/attachment-2.png"],
-      600
-    );
-
-    expect(urls).toEqual(
-      new Map([["note-1/attachment-1.png", "https://example.test/one"]])
-    );
-    expect(bucket.calls).toContainEqual({
-      method: "createSignedUrls",
-      args: [["note-1/attachment-1.png", "note-1/attachment-2.png"], 600],
-    });
-  });
-
-  it("skips the request when there is nothing to sign", async () => {
-    const db = createFakeDb();
-    await expect(createSignedUrls(db.client, [])).resolves.toEqual(new Map());
-    expect(db.storageFrom).not.toHaveBeenCalled();
-  });
-
-  it("asks for a download disposition when a file name is given", async () => {
-    const db = createFakeDb();
-    const bucket = db.queueStorage(ATTACHMENT_BUCKET, {
-      signedUrl: { data: { signedUrl: "https://example.test/file" }, error: null },
-    });
-
-    await createDownloadUrl(db.client, "note-1/attachment-1.png", {
-      expiresIn: 600,
-      downloadName: "photo.png",
-    });
-    expect(bucket.calls).toContainEqual({
-      method: "createSignedUrl",
-      args: ["note-1/attachment-1.png", 600, { download: "photo.png" }],
     });
   });
 });

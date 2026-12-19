@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(38);
+select plan(41);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -34,6 +34,7 @@ insert into public.note_shares (note_id, shared_with, permission, created_by) va
 -- The storage extension blocks direct deletes unless this test-only GUC is
 -- set; RLS still applies to everything below.
 select set_config('storage.allow_delete_query', 'true', true);
+select set_config('storage.operation', 'storage.object.upload', true);
 
 select ok(exists(select 1 from storage.buckets where id = 'note-attachments'),
   'the note-attachments bucket exists');
@@ -108,6 +109,12 @@ values (
   'cccccccc-0000-4000-8000-000000000001/eeeeeeee-0000-4000-8000-000000000011.png',
   'photo.png', 'image/png', 12
 );
+select set_config('storage.operation', 'storage.object.sign_upload_url', true);
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name) values
+    ('note-attachments', 'cccccccc-0000-4000-8000-000000000001/eeeeeeee-0000-4000-8000-000000000011.png') $q$,
+  '42501', null, 'a reservation cannot be used to mint a signed upload URL');
+select set_config('storage.operation', 'storage.object.upload', true);
 set constraints storage.stored_attachment_matches_reservation immediate;
 select throws_ok(
   $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
@@ -196,10 +203,18 @@ select throws_ok(
 reset role;
 set local role authenticated;
 set local "request.jwt.claims" = '{"sub":"33333333-3333-3333-3333-333333333333","email":"reader@test.local"}';
+select set_config('storage.operation', 'storage.object.get_authenticated', true);
 select is(
   (select count(*) from storage.objects
     where name = 'cccccccc-0000-4000-8000-000000000001/eeeeeeee-0000-4000-8000-000000000011.png'),
   1::bigint, 'reader can read the uploaded object');
+select set_config('storage.operation', 'storage.object.sign', true);
+select is((select count(*) from storage.objects where bucket_id = 'note-attachments'),
+  0::bigint, 'a reader cannot mint a signed attachment URL');
+select set_config('storage.operation', 'storage.object.sign_many', true);
+select is((select count(*) from storage.objects where bucket_id = 'note-attachments'),
+  0::bigint, 'a reader cannot mint signed URLs in bulk');
+select set_config('storage.operation', 'storage.object.delete_many', true);
 reset role;
 
 set local role authenticated;

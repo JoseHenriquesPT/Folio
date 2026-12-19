@@ -197,7 +197,11 @@ export async function downloadAttachmentFiles(
       if (index >= total) return;
 
       const attachment = options.attachments[index];
-      const { data, error } = await bucket.download(attachment.storagePath);
+      const { data, error } = await bucket.download(
+        attachment.storagePath,
+        { cacheNonce: crypto.randomUUID() },
+        { cache: "no-store", signal }
+      );
 
       if (error) {
         stopped = true;

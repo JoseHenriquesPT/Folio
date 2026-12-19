@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DbClient } from "../db/supabase";
 import {
-  createSignedUrls,
   deleteAttachment,
   downloadAttachmentObject,
   listAttachments,
@@ -11,14 +10,12 @@ import {
   type Attachment,
 } from "../db/attachments";
 import {
-  SIGNED_URL_SECONDS,
   attachmentIdForSrc,
   attachmentRejection,
   isInlineImage,
   nextAttachmentSrc,
   resolveAttachmentRefs,
   restoreAttachmentRefs,
-  signedUrlRefreshDelay,
 } from "../lib/attachments";
 import { toMessage } from "../lib/errors";
 
@@ -37,7 +34,6 @@ interface Options {
   canEdit: boolean;
   isOwner: boolean;
   toast: ToastLike;
-  expiresIn?: number;
 }
 
 export type CleanupResult =
@@ -50,83 +46,83 @@ export function useNoteAttachments({
   canEdit,
   isOwner,
   toast,
-  expiresIn = SIGNED_URL_SECONDS,
 }: Options) {
   const [items, setItems] = useState<NoteAttachment[]>([]);
   const [loading, setLoading] = useState(Boolean(noteId));
   const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-  const generation = useRef(0);
+  const activeNote = useRef(noteId);
+  activeNote.current = noteId;
+  const request = useRef<AbortController | null>(null);
   const currentUrls = useRef<Record<string, string>>({});
   const previousUrls = useRef<Record<string, string>>({});
 
-  const signImages = useCallback(
-    async (rows: Attachment[]): Promise<NoteAttachment[]> => {
-      const imagePaths = rows
-        .filter((row) => isInlineImage(row.mime_type))
-        .map((row) => row.storage_path);
-      const urls = await createSignedUrls(client, imagePaths, expiresIn);
+  const load = useCallback(async () => {
+    if (!noteId || activeNote.current !== noteId) return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    const downloaded: Record<string, string> = {};
+    setLoading(true);
+    try {
+      const rows = await listAttachments(client, noteId);
+      if (signal.aborted) return;
+      const images = rows.filter(
+        (row) => isInlineImage(row.mime_type) && !currentUrls.current[row.id]
+      );
+      for (let offset = 0; offset < images.length && !signal.aborted; offset += 6) {
+        await Promise.all(images.slice(offset, offset + 6).map(async (row) => {
+          try {
+            const blob = await downloadAttachmentObject(client, row.storage_path, signal);
+            if (!signal.aborted) downloaded[row.id] = URL.createObjectURL(blob);
+          } catch {
+            // A missing image should not hide the rest of the attachment list.
+          }
+        }));
+      }
+      if (signal.aborted) return;
 
       previousUrls.current = currentUrls.current;
-      const merged = { ...currentUrls.current };
+      const urls: Record<string, string> = {};
       for (const row of rows) {
-        const url = urls.get(row.storage_path);
-        if (url) merged[row.id] = url;
+        const url = currentUrls.current[row.id] ?? downloaded[row.id];
+        if (url) urls[row.id] = url;
       }
-      currentUrls.current = merged;
-
-      return rows.map((row) => ({
+      for (const [id, url] of Object.entries(currentUrls.current)) {
+        if (!urls[id]) URL.revokeObjectURL(url);
+      }
+      currentUrls.current = urls;
+      setItems(rows.map((row) => ({
         ...row,
         isImage: isInlineImage(row.mime_type),
-        url: urls.get(row.storage_path) ?? null,
-      }));
-    },
-    [client, expiresIn]
-  );
-
-  useEffect(() => {
-    generation.current += 1;
-    const current = generation.current;
-
-    if (!noteId) {
-      setItems([]);
-      setLoading(false);
-      setLoadedNoteId(null);
-      return;
+        url: urls[row.id] ?? null,
+      })));
+    } catch (error) {
+      if (!signal.aborted) toast.push(toMessage(error), "error");
+    } finally {
+      if (signal.aborted) {
+        Object.values(downloaded).forEach((url) => URL.revokeObjectURL(url));
+      } else {
+        setLoading(false);
+        setLoadedNoteId(noteId);
+      }
     }
+  }, [client, noteId, toast]);
 
-    let active = true;
-    setLoading(true);
-
-    listAttachments(client, noteId)
-      .then((rows) => signImages(rows))
-      .then((signed) => {
-        if (active && generation.current === current) setItems(signed);
-      })
-      .catch((nextError: unknown) => {
-        if (active) toast.push(toMessage(nextError), "error");
-      })
-      .finally(() => {
-        if (active && generation.current === current) {
-          setLoading(false);
-          setLoadedNoteId(noteId);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [client, noteId, reloadKey, signImages, toast]);
-
-  const refresh = useCallback(() => setReloadKey((value) => value + 1), []);
-
+  const refresh = useCallback(() => void load(), [load]);
   useEffect(() => {
-    if (!noteId || !items.some((item) => item.isImage)) return;
-    const delay = signedUrlRefreshDelay(expiresIn);
-    const timer = setTimeout(refresh, delay);
-    return () => clearTimeout(timer);
-  }, [expiresIn, items, noteId, refresh]);
+    setItems([]);
+    setLoadedNoteId(null);
+    setLoading(Boolean(noteId));
+    return () => {
+      request.current?.abort();
+      Object.values(currentUrls.current).forEach((url) => URL.revokeObjectURL(url));
+      currentUrls.current = {};
+      previousUrls.current = {};
+    };
+  }, [client, noteId]);
+  useEffect(refresh, [refresh]);
 
   const upload = useCallback(
     async (files: File[]): Promise<Attachment[]> => {
@@ -149,8 +145,8 @@ export function useNoteAttachments({
         for (const file of accepted) {
           created.push(await uploadAttachment(client, { noteId, file }));
         }
-        setItems(await signImages(await listAttachments(client, noteId)));
-        return created;
+        await load();
+        return activeNote.current === noteId ? created : [];
       } catch (nextError) {
         toast.push(toMessage(nextError), "error");
         return [];
@@ -158,7 +154,7 @@ export function useNoteAttachments({
         setUploading(false);
       }
     },
-    [canEdit, client, noteId, signImages, toast]
+    [canEdit, client, load, noteId, toast]
   );
 
   const remove = useCallback(
@@ -169,6 +165,8 @@ export function useNoteAttachments({
         await removeAttachmentObject(client, [attachment.storage_path]);
         await deleteAttachment(client, attachment.id);
         setItems((current) => current.filter((item) => item.id !== attachment.id));
+        const url = currentUrls.current[attachment.id];
+        if (url) URL.revokeObjectURL(url);
         delete currentUrls.current[attachment.id];
         delete previousUrls.current[attachment.id];
         return true;

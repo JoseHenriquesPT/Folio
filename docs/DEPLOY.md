@@ -139,6 +139,11 @@ npm run deploy
 `npm run deploy` is `vercel --prod`. With the Git integration disconnected this
 is the only path to production.
 
+For the rollout of migrations 0026 and 0027, deploy the frontend first. Its
+authenticated attachment reads also work with the earlier Storage policy.
+Apply the migrations immediately afterward to enable private Realtime events
+and disable new signed attachment URLs.
+
 ## 6. Verify production
 
 Use the project's stable alias, not the per-deployment URL printed by
@@ -180,7 +185,12 @@ Supabase or a bookmark. `vercel inspect <deployment-url>` lists the aliases.
 - Attachment storage is a private bucket with a 20 MiB per-file limit. Each
   uploader can reserve up to 256 MiB or 2,000 files, including uploads to
   shared notes. Storage checks the exact path and uploader before upload and
-  checks the recorded size and MIME type when committing the file.
+  checks the recorded size and MIME type when committing the file. The browser
+  fetches attachments with its Auth session, bypasses cached responses and
+  uses local object URLs for previews. Migration 0026 disables new signed
+  attachment URLs for user sessions. Revoking the old Storage signing key
+  invalidates previously issued bearer links at the origin. Purge any
+  corresponding CDN entries when immediate invalidation is required.
   Keep `VITE_STORAGE_LIMIT_BYTES` in step with the
   plan's storage allowance; it is only the meter shown in Settings.
 - Rotate the database password in the dashboard if it is ever exposed, then

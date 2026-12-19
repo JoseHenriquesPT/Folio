@@ -136,8 +136,7 @@ export default function ExternalAccessPanel({
                     ? `Last used ${formatRelativeTime(token.lastUsedAt, now())}`
                     : "Never used"}
                   {" · "}
-                  {token.callsToday.toLocaleString("en")} of{" "}
-                  {TOKEN_DAILY_CALL_LIMIT.toLocaleString("en")} calls today
+                  {token.callsToday.toLocaleString("en")} calls today
                   {" · "}
                   {status === "revoked"
                     ? "Revoked"
@@ -169,8 +168,8 @@ export default function ExternalAccessPanel({
       <p className="muted token-hint">
         Read tokens can search and read. Write tokens can also create, edit,
         move and tag notes and rename notebooks. Use a separate token for each
-        device so a lost device can be revoked on its own. Each token is limited
-        to 5,000 calls per day.
+        device so a lost device can be revoked on its own. Your account's{" "}
+        {TOKEN_DAILY_CALL_LIMIT.toLocaleString("en")} calls per day are shared across its tokens.
       </p>
 
       <Modal

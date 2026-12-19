@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(23);
+select plan(25);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -107,6 +107,14 @@ select throws_ok(
   $q$ select public.save_note(
         'cccccccc-0000-4000-8000-000000000001', 1, 'Stale', '<p>Stale</p>') $q$,
   '40001', null, 'a stale expected version is a conflict');
+select throws_ok(
+  $q$ select public.save_note(
+        'cccccccc-0000-4000-8000-000000000001', null, 'Stale', '<p>Stale</p>') $q$,
+  '22023', null, 'an editor must provide an expected version');
+select throws_ok(
+  $q$ select public.save_note(
+        'cccccccc-0000-4000-8000-000000000001', 0, 'Stale', '<p>Stale</p>') $q$,
+  '22023', null, 'a supplied expected version must be positive');
 select is((select version from public.notes
            where id = 'cccccccc-0000-4000-8000-000000000001'),
   3, 'a conflicting save does not change the stored version');
@@ -144,7 +152,7 @@ set local "request.jwt.claims" = '{"sub":"22222222-2222-2222-2222-222222222222",
 select throws_ok(
   $q$ select public.save_note(
         'cccccccc-0000-4000-8000-000000000003', 1, 'Editor', '<p>Nope</p>') $q$,
-  '55000', null, 'editor cannot save a trashed note');
+  '42501', 'note is unavailable for editing', 'a non-owner cannot check a trashed note');
 reset role;
 
 set local role authenticated;
@@ -152,7 +160,7 @@ set local "request.jwt.claims" = '{"sub":"11111111-1111-1111-1111-111111111111",
 select throws_ok(
   $q$ select public.save_note(
         'ffffffff-0000-4000-8000-000000000001', 1, 'Missing', '<p>Nope</p>') $q$,
-  'P0002', null, 'saving a missing note reports not found');
+  '42501', 'note is unavailable for editing', 'missing notes use the same error as inaccessible notes');
 
 -- ---------------------------------------------------------------------------
 -- Archived notes stay editable.

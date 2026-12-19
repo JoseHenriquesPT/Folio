@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(39);
+select plan(40);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -224,6 +224,9 @@ where notebook_id = 'd4444444-4444-4444-8444-444444444401';
 select is((select note_titles from public.list_api_audit()
   where id = (select id from current_partner_audit)), '{}'::text[],
   'revoking the inherited share removes live titles again');
+select throws_ok(
+  $q$ select public.undo_api_update((select id from current_partner_audit)) $q$,
+  '42501', 'note is unavailable for editing', 'undo rejects revoked access before examining the note');
 
 -- Trashed and changed notes are refused.
 reset role;

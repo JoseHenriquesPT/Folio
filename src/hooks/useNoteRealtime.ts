@@ -1,9 +1,5 @@
 import { useEffect, useRef } from "react";
-import type {
-  NoteRow,
-  NoteShareRow,
-  NotebookShareRow,
-} from "../db/database.types";
+import type { NoteRow, NoteShareRow } from "../db/database.types";
 import { useSupabase } from "../db/SupabaseProvider";
 import type { RealtimeEventType } from "../lib/realtime";
 
@@ -16,63 +12,51 @@ export interface PostgresChange<T> {
 export interface NoteRealtimeHandlers {
   onNoteChange: (change: PostgresChange<NoteRow>) => void;
   onShareChange: (change: PostgresChange<NoteShareRow>) => void;
-  onNotebookShareChange: (change: PostgresChange<NotebookShareRow>) => void;
+  onNotebookShareChange: () => void;
+  onRevalidate: () => void;
 }
 
 export function useNoteRealtime(
+  userId: string,
   noteId: string | null,
   handlers: NoteRealtimeHandlers
 ) {
   const client = useSupabase();
   const handlersRef = useRef(handlers);
   handlersRef.current = handlers;
+  const activeNote = useRef(noteId);
+  activeNote.current = noteId;
+  const enabled = noteId !== null;
 
   useEffect(() => {
-    if (!noteId) return;
+    if (!enabled) return;
 
+    const revalidate = () => handlersRef.current.onRevalidate();
     const channel = client
-      .channel(`note-${noteId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "notes",
-          filter: `id=eq.${noteId}`,
-        },
-        (payload) =>
-          handlersRef.current.onNoteChange(
-            payload as unknown as PostgresChange<NoteRow>
-          )
-      )
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "note_shares",
-          filter: `note_id=eq.${noteId}`,
-        },
-        (payload) =>
-          handlersRef.current.onShareChange(
-            payload as unknown as PostgresChange<NoteShareRow>
-          )
-      )
-      // Notebook shares cannot be filtered down to one note: any visible
-      // change may alter this note's inherited permission, so the handler
-      // re-reads it.
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "notebook_shares" },
-        (payload) =>
-          handlersRef.current.onNotebookShareChange(
-            payload as unknown as PostgresChange<NotebookShareRow>
-          )
-      )
-      .subscribe();
+      .channel(`folio:notes:${userId}`, { config: { private: true } })
+      .on("broadcast", { event: "note" }, ({ payload }) => {
+        const change = payload as PostgresChange<NoteRow>;
+        if ((change.new.id ?? change.old.id) === activeNote.current) {
+          handlersRef.current.onNoteChange(change);
+        }
+      })
+      .on("broadcast", { event: "note_share" }, ({ payload }) => {
+        const change = payload as PostgresChange<NoteShareRow>;
+        if ((change.new.note_id ?? change.old.note_id) === activeNote.current) {
+          handlersRef.current.onShareChange(change);
+        }
+      })
+      .on("broadcast", { event: "notebook_share" }, () => {
+        handlersRef.current.onNotebookShareChange();
+      })
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") revalidate();
+      });
+    window.addEventListener("focus", revalidate);
 
     return () => {
+      window.removeEventListener("focus", revalidate);
       void client.removeChannel(channel);
     };
-  }, [client, noteId]);
+  }, [client, enabled, userId]);
 }
