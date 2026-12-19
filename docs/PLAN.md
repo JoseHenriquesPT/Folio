@@ -1471,6 +1471,13 @@ bundle carries the menu labels, the row trigger and its CSS, has no
 `table-form` (the parallel work did not ship), no `service_role`, and keeps
 CSP, no-cache and the deep route intact.
 
+### List deletion and indentation (2026-12-19)
+
+- Backspace on an empty middle item used to lift it into a paragraph, splitting the list and restarting numbering. Delete could merge the next task into the empty item and lose its checked state. The editor now removes the empty row and keeps the remaining items in the same list. Bullets, numbers, and checkboxes use the same text indent at each nesting level in the editor and conflict review.
+- The clean release checkout passed 921 app tests across 110 files, 39 MCP tests across five files, typecheck, and both builds. Regression tests cover bullet and numbered list deletion, caret placement, and checked-state preservation in a nested checklist. A local Chrome fixture at 1,000 px and 390 px content widths verified middle-row deletion, matching indentation in edit mode, reading mode, and conflict review, and wrapping without horizontal overflow. Physical phone and installed-PWA acceptance remain open.
+- Commit `2c7326f` was pushed to `origin/main` and deployed on 2026-12-19 from a clean checkout. The frontend release required no database migrations. Vercel marked deployment `dpl_8PEzTVWLwKfuBgArTWdjk7niYiHF` Ready and assigned the [production alias](https://folio-ten-mauve.vercel.app). [Deployment details](https://vercel.com/jose-henriques-projects-nest/folio/8PEzTVWLwKfuBgArTWdjk7niYiHF).
+- The production alias served the updated editor and the exact stylesheet from the tested build. The service worker precached the updated editor chunk. `/settings/anything` returned the app shell, hashed assets were immutable, and the HTML and service worker retained `no-cache`. CSP, HSTS, `nosniff`, and `noindex` were present on the app shell.
+
 ---
 
 ### Phase 7 acceptance still open (2026-12-19)
