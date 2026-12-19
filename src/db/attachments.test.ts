@@ -111,7 +111,9 @@ describe("attachments data layer", () => {
     expect(methodCalls(query, "eq")).toEqual([["note_id", "note-1"]]);
     expect(methodCalls(query, "order")).toEqual([
       ["created_at", { ascending: true }],
+      ["id", { ascending: true }],
     ]);
+    expect(methodCalls(query, "range")).toEqual([[0, 99]]);
   });
 
   it("deletes an attachment record", async () => {
@@ -204,6 +206,32 @@ describe("attachments data layer", () => {
     expect(db.storageFrom).not.toHaveBeenCalled();
   });
 
+  it("finds every attachment and removes objects in bounded batches", async () => {
+    const db = createFakeDb();
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      attachment({ storage_path: `note-1/file-${index}.png` })
+    );
+    db.queue("attachments", { data: firstPage });
+    const lastPage = db.queue("attachments", { data: [attachment()] });
+    const firstBatch = db.queueStorage(ATTACHMENT_BUCKET, {
+      remove: { data: [], error: null },
+    });
+    const lastBatch = db.queueStorage(ATTACHMENT_BUCKET, {
+      remove: { data: [], error: null },
+    });
+
+    await expect(removeAttachmentsForNote(db.client, "note-1")).resolves.toBe(101);
+    expect(methodCalls(lastPage, "range")).toEqual([[100, 199]]);
+    expect(firstBatch.calls).toContainEqual({
+      method: "remove",
+      args: [firstPage.map((row) => row.storage_path)],
+    });
+    expect(lastBatch.calls).toContainEqual({
+      method: "remove",
+      args: [[attachment().storage_path]],
+    });
+  });
+
   it("throws storage errors", async () => {
     const db = createFakeDb();
     db.queueStorage(ATTACHMENT_BUCKET, {
@@ -266,13 +294,13 @@ describe("attachment upload flow", () => {
     });
   });
 
-  it("rolls the record back when the object upload fails", async () => {
+  it("tries to cancel the reservation when the object upload fails", async () => {
     const db = createFakeDb();
     const insert = db.queue("attachments", { data: attachment() });
     db.queueStorage(ATTACHMENT_BUCKET, {
       upload: { data: null, error: { message: "storage down" } },
     });
-    const rollback = db.queue("attachments", { data: null });
+    db.queueRpc("cancel_attachment_upload", { data: null });
     const file = new File(["hello"], "photo.png", { type: "image/png" });
 
     await expect(
@@ -280,8 +308,9 @@ describe("attachment upload flow", () => {
     ).rejects.toMatchObject({ message: "storage down" });
 
     expect(methodCalls(insert, "insert")).toHaveLength(1);
-    expect(rollback.calls.some((call) => call.method === "delete")).toBe(true);
-    expect(methodCalls(rollback, "eq")).toEqual([["id", "attachment-1"]]);
+    expect(db.rpc).toHaveBeenCalledWith("cancel_attachment_upload", {
+      p_attachment_id: "attachment-1",
+    });
   });
 });
 

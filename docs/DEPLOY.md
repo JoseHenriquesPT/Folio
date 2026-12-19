@@ -177,8 +177,11 @@ Supabase or a bookmark. `vercel inspect <deployment-url>` lists the aliases.
   after a pause is slow. Use a paid plan if that matters, or accept the pause.
 - Backups depend on the plan; the JSON backup from Settings is the portable
   copy either way.
-- Attachment storage is a private bucket with a 20 MB per-file limit set in
-  `0005_attachments.sql`. Keep `VITE_STORAGE_LIMIT_BYTES` in step with the
+- Attachment storage is a private bucket with a 20 MiB per-file limit. Each
+  uploader can reserve up to 256 MiB or 2,000 files, including uploads to
+  shared notes. Storage checks the exact path and uploader before upload and
+  checks the recorded size and MIME type when committing the file.
+  Keep `VITE_STORAGE_LIMIT_BYTES` in step with the
   plan's storage allowance; it is only the meter shown in Settings.
 - Rotate the database password in the dashboard if it is ever exposed, then
   update `supabase/.env.prod.local` and the Vercel environment variables that

@@ -2,7 +2,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(21);
+select plan(38);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -97,11 +97,101 @@ reset role;
 
 set local role authenticated;
 set local "request.jwt.claims" = '{"sub":"22222222-2222-2222-2222-222222222222","email":"editor@test.local"}';
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name) values
+    ('note-attachments', 'cccccccc-0000-4000-8000-000000000001/unreserved.png') $q$,
+  '42501', null, 'edit access alone cannot authorize an upload');
+insert into public.attachments
+  (id, note_id, storage_path, file_name, mime_type, size_bytes)
+values (
+  'eeeeeeee-0000-4000-8000-000000000011', 'cccccccc-0000-4000-8000-000000000001',
+  'cccccccc-0000-4000-8000-000000000001/eeeeeeee-0000-4000-8000-000000000011.png',
+  'photo.png', 'image/png', 12
+);
+set constraints storage.stored_attachment_matches_reservation immediate;
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
+      select 'note-attachments', storage_path, owner_id::text,
+             '{"size":13,"mimetype":"image/png"}'::jsonb
+      from public.attachments where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  '23514', 'Stored size does not match the reserved size.', 'actual bytes must fit the reservation');
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
+      select 'note-attachments', storage_path, owner_id::text,
+             '{"size":12,"mimetype":"Text/HTML; charset=utf-8"}'::jsonb
+      from public.attachments where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  '23514', 'Stored attachment type is not allowed or does not match.', 'actual media type is checked');
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
+      select 'note-attachments', storage_path, '11111111-1111-1111-1111-111111111111',
+             '{"size":12,"mimetype":"image/png"}'::jsonb
+      from public.attachments where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  '42501', 'An active attachment reservation is required.', 'finalization binds the uploader');
 select lives_ok(
-  $q$ insert into storage.objects (bucket_id, name)
-      values ('note-attachments',
-              'cccccccc-0000-4000-8000-000000000001/eeeeeeee-0000-4000-8000-000000000011.png') $q$,
-  'editor can upload to a shared note');
+  $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
+      select 'note-attachments', storage_path, owner_id::text,
+             '{"size":12,"mimetype":"image/png"}'::jsonb
+      from public.attachments where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  'editor can upload to a shared note with a matching reservation');
+select lives_ok(
+  $q$ select public.cancel_attachment_upload('eeeeeeee-0000-4000-8000-000000000011') $q$,
+  'cancel is safe after Storage already committed');
+select is((select count(*) from public.attachments
+  where id = 'eeeeeeee-0000-4000-8000-000000000011'), 1::bigint,
+  'cancellation cannot remove committed metadata');
+
+select throws_ok(
+  $q$ insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+      values ('cccccccc-0000-4000-8000-000000000001',
+              'cccccccc-0000-4000-8000-000000000001/page.html',
+              'page.html', 'Text/HTML; charset=utf-8', 12) $q$,
+  '23514', 'This attachment type is not allowed.', 'active media cannot be reserved');
+select throws_ok(
+  $q$ insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+      values ('cccccccc-0000-4000-8000-000000000001',
+              'cccccccc-0000-4000-8000-000000000001/empty.bin',
+              'empty.bin', 'application/octet-stream', 0) $q$,
+  '23514', 'An attachment must contain at least one byte.', 'empty attachments cannot be reserved');
+
+insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+select 'cccccccc-0000-4000-8000-000000000001',
+       'cccccccc-0000-4000-8000-000000000001/quota-' || slot || '.bin',
+       'quota.bin', 'application/octet-stream', 20971520
+from generate_series(1, 12) slot;
+insert into public.attachments (id, note_id, storage_path, file_name, mime_type, size_bytes)
+values ('eeeeeeee-0000-4000-8000-000000000012', 'cccccccc-0000-4000-8000-000000000001',
+        'cccccccc-0000-4000-8000-000000000001/quota-last.bin',
+        'quota.bin', 'application/octet-stream', 16777204);
+select throws_ok(
+  $q$ insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+      values ('cccccccc-0000-4000-8000-000000000001',
+              'cccccccc-0000-4000-8000-000000000001/over-quota.bin',
+              'over-quota.bin', 'application/octet-stream', 1) $q$,
+  '23514', 'Your attachment quota is full (256 MiB or 2,000 files).',
+  'reservations cannot exceed the byte quota even before uploading');
+
+reset role;
+set local role authenticated;
+set local "request.jwt.claims" = '{"sub":"11111111-1111-1111-1111-111111111111","email":"owner@test.local"}';
+select lives_ok(
+  $q$ insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+      values ('cccccccc-0000-4000-8000-000000000001',
+              'cccccccc-0000-4000-8000-000000000001/owner-quota.bin',
+              'owner.bin', 'application/octet-stream', 1) $q$,
+  'one uploader hitting quota cannot reserve another uploader’s allocation');
+select public.cancel_attachment_upload('eeeeeeee-0000-4000-8000-000000000012');
+select is((select count(*) from public.attachments
+  where id = 'eeeeeeee-0000-4000-8000-000000000012'), 1::bigint,
+  'the cancellation RPC cannot cancel another uploader’s reservation');
+select throws_ok(
+  $q$ delete from public.attachments where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  '23503', 'Remove the stored file before deleting the attachment.',
+  'the owner cannot create an orphan by removing metadata first');
+select throws_ok(
+  $q$ update public.attachments set size_bytes = 1
+      where id = 'eeeeeeee-0000-4000-8000-000000000011' $q$,
+  '23514', 'An attachment reservation cannot be changed.',
+  'the owner cannot edit reserved bytes to free quota');
 
 reset role;
 set local role authenticated;
@@ -154,6 +244,43 @@ select results_eq(
       select count(*)::bigint from d $q$,
   $q$ select 1::bigint $q$,
   'owner can delete the uploaded object');
+reset role;
+
+update public.note_shares set permission = 'read'
+where note_id = 'cccccccc-0000-4000-8000-000000000001'
+  and shared_with = '22222222-2222-2222-2222-222222222222';
+select throws_ok(
+  $q$ insert into storage.objects (bucket_id, name, owner_id, metadata)
+      values ('note-attachments', 'cccccccc-0000-4000-8000-000000000001/quota-last.bin',
+              '22222222-2222-2222-2222-222222222222',
+              '{"size":16777204,"mimetype":"application/octet-stream"}') $q$,
+  '42501', 'An active attachment reservation is required.',
+  'finalization rechecks a downgraded share even under a privileged Storage write');
+set local role authenticated;
+set local "request.jwt.claims" = '{"sub":"22222222-2222-2222-2222-222222222222","email":"editor@test.local"}';
+select lives_ok(
+  $q$ select public.cancel_attachment_upload('eeeeeeee-0000-4000-8000-000000000012') $q$,
+  'the uploader can cancel after losing edit access');
+reset role;
+select is((select reserved_bytes from folio_private.attachment_quota
+  where uploader_id = '22222222-2222-2222-2222-222222222222'), 251658252::bigint,
+  'cancellation releases the reserved bytes');
+
+-- Fill a separate uploader's count quota with small reservations.
+set local role authenticated;
+set local "request.jwt.claims" = '{"sub":"11111111-1111-1111-1111-111111111111","email":"owner@test.local"}';
+insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+select 'cccccccc-0000-4000-8000-000000000001',
+       'cccccccc-0000-4000-8000-000000000001/count-' || slot || '.bin',
+       'small.bin', 'application/octet-stream', 1
+from generate_series(1, 1999) slot;
+select throws_ok(
+  $q$ insert into public.attachments (note_id, storage_path, file_name, mime_type, size_bytes)
+      values ('cccccccc-0000-4000-8000-000000000001',
+              'cccccccc-0000-4000-8000-000000000001/over-count.bin',
+              'over-count.bin', 'application/octet-stream', 1) $q$,
+  '23514', 'Your attachment quota is full (256 MiB or 2,000 files).',
+  'a large number of tiny files cannot exceed the object-count limit');
 reset role;
 
 select * from finish();

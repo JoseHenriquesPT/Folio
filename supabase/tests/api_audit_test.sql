@@ -4,7 +4,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 
-select plan(30);
+select plan(39);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -173,6 +173,57 @@ set local "request.jwt.claims" =
 select is(
   (public.undo_api_update((select id from partner_audit)) ->> 'version')::int,
   3, 'the partner can undo their own change');
+
+select public.api_update_note(
+  'e5555555-5555-4555-8555-555555555505', 3, 'Shared title when edited', null
+);
+create temp table current_partner_audit as
+select max(id) as id from public.api_audit
+where tool = 'update_note' and owner_id = auth.uid();
+select is((select can_undo from public.list_api_audit()
+  where id = (select id from current_partner_audit)), true,
+  'the partner can undo while the edit share is active');
+
+update public.note_shares set permission = 'read'
+where note_id = 'e5555555-5555-4555-8555-555555555505';
+select is((select can_undo from public.list_api_audit()
+  where id = (select id from current_partner_audit)), false,
+  'a downgraded partner cannot undo a matching version');
+select is((select note_titles from public.list_api_audit()
+  where id = (select id from current_partner_audit)), array['Shared title when edited'],
+  'a downgraded partner still sees a readable title');
+
+update public.notes set deleted_at = now()
+where id = 'e5555555-5555-4555-8555-555555555505';
+select is((select note_titles from public.list_api_audit()
+  where id = (select id from current_partner_audit)), '{}'::text[],
+  'the partner cannot see live titles for a trashed note');
+
+update public.notes set deleted_at = null, title = 'Private title after revocation'
+where id = 'e5555555-5555-4555-8555-555555555505';
+delete from public.note_shares
+where note_id = 'e5555555-5555-4555-8555-555555555505';
+select is((select note_titles from public.list_api_audit()
+  where id = (select id from current_partner_audit)), '{}'::text[],
+  'a revoked direct share reveals no live titles');
+select is((select summary ->> 'title' from public.list_api_audit()
+  where id = (select id from current_partner_audit)), 'Shared title when edited',
+  'the actor keeps the historical title recorded at the time of editing');
+select is((select can_undo from public.list_api_audit()
+  where id = (select id from current_partner_audit)), false,
+  'revocation hides undo even when the version matches');
+
+insert into public.notebook_shares (notebook_id, shared_with, permission, created_by)
+values ('d4444444-4444-4444-8444-444444444401', auth.uid(), 'edit',
+  'a1111111-1111-4111-8111-111111111111');
+select is((select note_titles from public.list_api_audit()
+  where id = (select id from current_partner_audit)), array['Private title after revocation'],
+  'an inherited share independently authorizes live titles');
+delete from public.notebook_shares
+where notebook_id = 'd4444444-4444-4444-8444-444444444401';
+select is((select note_titles from public.list_api_audit()
+  where id = (select id from current_partner_audit)), '{}'::text[],
+  'revoking the inherited share removes live titles again');
 
 -- Trashed and changed notes are refused.
 reset role;

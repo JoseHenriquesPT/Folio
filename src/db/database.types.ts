@@ -353,6 +353,10 @@ export type Database = {
         Args: Record<string, never>;
         Returns: { total_bytes: number; attachment_count: number }[];
       };
+      cancel_attachment_upload: {
+        Args: { p_attachment_id: string };
+        Returns: undefined;
+      };
       can_edit_note: {
         Args: { target_note_id: string };
         Returns: boolean;

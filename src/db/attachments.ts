@@ -5,6 +5,7 @@ import { SIGNED_URL_SECONDS } from "../lib/attachments";
 export type Attachment = AttachmentRow;
 
 export const ATTACHMENT_BUCKET = "note-attachments";
+const ATTACHMENT_PAGE_SIZE = 100;
 
 export interface NewAttachment {
   id?: string;
@@ -44,14 +45,21 @@ export async function listAttachments(
   client: DbClient,
   noteId: string
 ): Promise<Attachment[]> {
-  const { data, error } = await client
-    .from("attachments")
-    .select("*")
-    .eq("note_id", noteId)
-    .order("created_at", { ascending: true });
+  const rows: Attachment[] = [];
+  for (let offset = 0; ; offset += ATTACHMENT_PAGE_SIZE) {
+    const { data, error } = await client
+      .from("attachments")
+      .select("*")
+      .eq("note_id", noteId)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(offset, offset + ATTACHMENT_PAGE_SIZE - 1);
 
-  if (error) throw error;
-  return data ?? [];
+    if (error) throw error;
+    const page = data ?? [];
+    rows.push(...page);
+    if (page.length < ATTACHMENT_PAGE_SIZE) return rows;
+  }
 }
 
 export async function createAttachment(
@@ -96,7 +104,8 @@ export interface UploadAttachmentInput {
 
 /**
  * Writes the metadata row first so the storage policy can be checked against a
- * real attachment, then uploads the bytes. A failed upload rolls the row back.
+ * real attachment, then uploads the bytes. A failed upload releases the
+ * reservation if Storage did not commit the file.
  */
 export async function uploadAttachment(
   client: DbClient,
@@ -114,7 +123,7 @@ export async function uploadAttachment(
     await uploadAttachmentObject(client, created.storage_path, input.file);
   } catch (error) {
     try {
-      await deleteAttachment(client, created.id);
+      await client.rpc("cancel_attachment_upload", { p_attachment_id: created.id });
     } catch {
       /* The upload error is the useful one; a stale row can be retried. */
     }
@@ -239,9 +248,11 @@ export async function removeAttachmentsForNote(
   const rows = await listAttachments(client, noteId);
   if (rows.length === 0) return 0;
 
-  await removeAttachmentObject(
-    client,
-    rows.map((row) => row.storage_path)
-  );
+  for (let offset = 0; offset < rows.length; offset += ATTACHMENT_PAGE_SIZE) {
+    await removeAttachmentObject(
+      client,
+      rows.slice(offset, offset + ATTACHMENT_PAGE_SIZE).map((row) => row.storage_path)
+    );
+  }
   return rows.length;
 }
