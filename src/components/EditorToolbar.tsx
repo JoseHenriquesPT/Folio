@@ -1,7 +1,9 @@
+import { isInTable, selectedRect } from "@tiptap/pm/tables";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useState, type ReactNode } from "react";
 import type { LinkChoice } from "../lib/linkUrl";
 import LinkDialog from "./LinkDialog";
+import TableDialog from "./TableDialog";
 
 function ToolButton({
   label,
@@ -41,12 +43,15 @@ export default function EditorToolbar({
 }) {
   const [linkPromptOpen, setLinkPromptOpen] = useState(false);
   const [linkInitialValue, setLinkInitialValue] = useState("");
+  const [tableDialogOpen, setTableDialogOpen] = useState(false);
 
   const state = useEditorState({
     editor,
     selector: (context) => {
       const instance = context.editor;
       if (!instance) return null;
+      const inTable = isInTable(instance.state);
+      const tableSelection = inTable ? selectedRect(instance.state) : null;
       return {
         bold: instance.isActive("bold"),
         italic: instance.isActive("italic"),
@@ -61,6 +66,9 @@ export default function EditorToolbar({
         blockquote: instance.isActive("blockquote"),
         codeBlock: instance.isActive("codeBlock"),
         link: instance.isActive("link"),
+        inTable,
+        canDeleteRow: tableSelection !== null &&
+          tableSelection.bottom - tableSelection.top < tableSelection.map.height,
         canUndo: instance.can().undo(),
         canRedo: instance.can().redo(),
       };
@@ -84,6 +92,15 @@ export default function EditorToolbar({
     }
 
     editor.chain().focus().extendMarkRange("link").setLink({ href: choice.href }).run();
+  }
+
+  function insertTable(rows: number, columns: number) {
+    setTableDialogOpen(false);
+    editor
+      ?.chain()
+      .focus()
+      .insertTable({ rows, cols: columns, withHeaderRow: true })
+      .run();
   }
 
   const disabledAll = disabled || !editor || !state;
@@ -221,16 +238,28 @@ export default function EditorToolbar({
           <ToolButton
             label="Insert table"
             disabled={disabledAll}
-            onClick={() =>
-              editor
-                ?.chain()
-                .focus()
-                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-                .run()
-            }
+            onClick={() => setTableDialogOpen(true)}
           >
             Table
           </ToolButton>
+          {state?.inTable && (
+            <>
+              <ToolButton
+                label="Add row below"
+                disabled={disabledAll}
+                onClick={() => editor?.chain().focus().addRowAfter().run()}
+              >
+                + Row
+              </ToolButton>
+              <ToolButton
+                label="Delete current row"
+                disabled={disabledAll || !state.canDeleteRow}
+                onClick={() => editor?.chain().focus().deleteRow().run()}
+              >
+                − Row
+              </ToolButton>
+            </>
+          )}
         </div>
 
         <span className="toolbar-divider" aria-hidden="true" />
@@ -257,6 +286,11 @@ export default function EditorToolbar({
         open={linkPromptOpen}
         initialValue={linkInitialValue}
         onDecide={applyLink}
+      />
+      <TableDialog
+        open={tableDialogOpen}
+        onClose={() => setTableDialogOpen(false)}
+        onInsert={insertTable}
       />
     </>
   );

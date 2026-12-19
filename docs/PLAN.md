@@ -1473,6 +1473,14 @@ CSP, no-cache and the deep route intact.
 
 ---
 
+### Phase 7 acceptance still open (2026-12-19)
+
+- Run the production smoke test with both accounts. Verify sign-in, read and edit shares, revocation, conflict handling, and reading-mode checkboxes for editable versus read-only notes. Verify the supported single-note and vault exports with attachments and the JSON backup.
+- On real iOS and Android devices, install and reopen the PWA. Verify safe areas, keyboard-open scrolling, toolbar and attachment behavior, table insertion and row controls, and notebook long-press and dialog focus. The notebook drawer's dialog-close focus issue remains open on phones.
+- Finish the accessibility pass at phone, tablet, and desktop widths. Check keyboard navigation, focus visibility and return, labels, AA contrast, and reduced motion.
+- Repeat the release-candidate load check with the local-only 5,000-note seed. Phase 3 measured 227 ms end-to-end search and 57 ms warm note opening. Record the current results and check the v1 performance targets.
+- Re-run local Supabase acceptance for the late notebook and reading-mode checkbox changes once Docker is available. Record the resulting evidence in the v1 checklist.
+
 ## 11. Test strategy
 
 | Level | Tool | Scope |
