@@ -55,9 +55,14 @@ describe("note content width", () => {
   });
 
   it("preserves list, task-list and blockquote indentation", () => {
-    expect(cssRule(editorCss, ".editor-body .tiptap ul")).toContain("padding-left: 1.4em");
-    expect(cssRule(editorCss, '.editor-body .tiptap ul[data-type="taskList"]'))
-      .toContain("padding-left: 0.2em");
+    for (const body of [".editor-body .tiptap", ".conflict-body"]) {
+      for (const tag of ["ul", "ol"]) {
+        expect(cssRule(editorCss, `${body} ${tag}`)).toContain("padding-inline-start: 1.5em");
+        expect(cssRule(editorCss, `${body} li ${tag}`)).toContain("margin-block: 0");
+      }
+      expect(cssRule(editorCss, `${body} ul[data-type="taskList"]`))
+        .toContain("padding-inline-start: 0");
+    }
     expect(cssRule(editorCss, ".editor-body .tiptap blockquote"))
       .toContain("padding-left: 1em");
   });
@@ -96,7 +101,7 @@ describe("task list layout", () => {
       editorCss,
       '.editor-body .tiptap ul[data-type="taskList"] > li > label'
     );
-    expect(label).toContain("flex: 0 0 auto");
+    expect(label).toContain("flex: 0 0 1.5em");
     const content = cssRule(
       editorCss,
       '.editor-body .tiptap ul[data-type="taskList"] > li > div'
@@ -114,7 +119,7 @@ describe("task list layout", () => {
       editorCss,
       '.conflict-body ul[data-type="taskList"] > li > label'
     );
-    expect(label).toContain("flex: 0 0 auto");
+    expect(label).toContain("flex: 0 0 1.5em");
     const content = cssRule(
       editorCss,
       '.conflict-body ul[data-type="taskList"] > li > div'

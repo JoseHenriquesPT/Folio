@@ -1,11 +1,11 @@
-import { Extension } from "@tiptap/core";
+import { Extension, type Editor } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
 import Placeholder from "@tiptap/extension-placeholder";
 import { TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin } from "@tiptap/pm/state";
+import { Plugin, Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -92,6 +92,45 @@ function readOnlyTaskItems(canToggle: () => boolean) {
   });
 }
 
+function deleteEmptyMiddleListItem(editor: Editor, direction: -1 | 1): boolean {
+  if (!editor.isEditable) return false;
+
+  const { empty, $from } = editor.state.selection;
+  if (!empty || $from.depth < 3) return false;
+  if (!$from.parent.isTextblock || $from.parent.content.size !== 0) return false;
+
+  const itemDepth = $from.depth - 1;
+  const item = $from.node(itemDepth);
+  if (item.type.name !== "listItem" && item.type.name !== "taskItem") return false;
+  if (item.childCount !== 1) return false;
+
+  const listDepth = itemDepth - 1;
+  const index = $from.index(listDepth);
+  if (index === 0 || index === $from.node(listDepth).childCount - 1) return false;
+
+  const start = $from.before(itemDepth);
+  const tr = editor.state.tr.delete(start, $from.after(itemDepth));
+  tr.setSelection(Selection.near(tr.doc.resolve(start), direction));
+  editor.view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+const EmptyMiddleListItem = Extension.create({
+  name: "emptyMiddleListItem",
+  // Run before TipTap lifts the row with Backspace or merges it with Delete.
+  priority: 110,
+  addKeyboardShortcuts() {
+    const backward = () => deleteEmptyMiddleListItem(this.editor, -1);
+    const forward = () => deleteEmptyMiddleListItem(this.editor, 1);
+    return {
+      Backspace: backward,
+      "Mod-Backspace": backward,
+      Delete: forward,
+      "Mod-Delete": forward,
+    };
+  },
+});
+
 export function createEditorExtensions(
   options: EditorExtensionOptions = {}
 ) {
@@ -105,6 +144,7 @@ export function createEditorExtensions(
         markdownLinks: true,
       },
     }),
+    EmptyMiddleListItem,
     Placeholder.configure({ placeholder: "Start writing…" }),
     TaskList,
     // TipTap v3's task-item node view builds the li without data-type, so the

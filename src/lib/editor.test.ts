@@ -127,6 +127,53 @@ describe("list spacing after deleting a line", () => {
   });
 });
 
+describe("deleting an empty middle list item", () => {
+  it.each([
+    ["bullets", "ul", "Backspace"],
+    ["numbered items", "ol", "Backspace"],
+    ["bullets", "ul", "Delete"],
+  ])("keeps %s (%s) in one list after %s", (_kind, tag, key) => {
+    const list = (items: string) => `<${tag}>${items}</${tag}>`;
+    const first = "<li><p>First</p></li>";
+    const last = "<li><p>Last</p></li>";
+    editor = new Editor({
+      extensions: createEditorExtensions(),
+      content: `${list(`${first}<li><p></p></li>${last}`)}<p>After</p>`,
+    });
+
+    const emptyRow = editor.view.dom.querySelectorAll("li > p")[1]!;
+    editor.commands.setTextSelection(editor.view.posAtDOM(emptyRow, 0));
+    editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+
+    expect(editor.getHTML()).toBe(`${list(first + last)}<p>After</p>`);
+    expect(editor.state.selection.$from.parent.textContent).toBe(
+      key === "Backspace" ? "First" : "Last"
+    );
+  });
+
+  it("keeps a nested checklist together and preserves the next item's check", () => {
+    const list = (items: string) => `<ul data-type="taskList">${items}</ul>`;
+    const item = (text: string, checked = false) =>
+      `<li data-type="taskItem" data-checked="${checked}"><p>${text}</p></li>`;
+    const content = list(
+      `<li data-type="taskItem" data-checked="false"><p>Parent</p>${list(
+        item("First") + item("") + item("Last", true)
+      )}</li>`
+    );
+    editor = new Editor({ extensions: createEditorExtensions(), content });
+    const emptyRow = editor.view.dom.querySelectorAll("li > div > p")[2]!;
+    editor.commands.setTextSelection(editor.view.posAtDOM(emptyRow, 0));
+    editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+
+    const nestedItems = Array.from(
+      editor.view.dom.querySelectorAll('li > div > ul[data-type="taskList"] > li')
+    );
+    expect(nestedItems.map((item) => item.querySelector("p")?.textContent))
+      .toEqual(["First", "Last"]);
+    expect(nestedItems[1]?.getAttribute("data-checked")).toBe("true");
+  });
+});
+
 describe("task checkboxes while reading", () => {
   /**
    * Mirrors the browser's checkbox activation: checkedness flips first, then
