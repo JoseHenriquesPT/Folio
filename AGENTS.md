@@ -45,6 +45,8 @@ Read this file first, then `docs/SPEC.md` (what v1 must be) and `docs/PLAN.md` (
 
 - The Table toolbar action opens a dimension dialog with a 3×3 default and limits of 50 rows and 20 columns per insert. It keeps the header row, uses the shared modal focus behavior, and exposes Add row below and Delete current row inside a table. Deletion is disabled when it would remove every row. Changes use the existing version-checked note autosave.
 - Desktop Chromium and a 390×844 viewport verified the dialog, focus, validation, row actions, undo, final-row guard, and save/reopen. The browser used the real app and a local Supabase test double. Docker was unavailable.
+- Shipped from clean commit `0cdcfd0` on Vercel (`dpl_DWGkCWPTLCi9Vzq1GuYLdwYhTtGf`). The exact commit passed 917 app tests, 39 MCP tests, typecheck, and both builds. The production alias serves the new table assets, including the service worker's precached editor chunk, and the deep route and cache/security headers passed. This was a frontend release with no migrations.
+- Dependency follow-up: the clean install's production audit reported five findings in the existing lockfile, including a critical advisory for the MCP SDK's transitive `cross-spawn` dependency. Review dependency updates separately from this editor release.
 - Remaining Phase 7 acceptance is listed under "Phase 7 acceptance still open" in `docs/PLAN.md`.
 
 ## Handoff — Notebook UI redesign (2026-12-01)
