@@ -238,7 +238,7 @@ function markdownTaskLists(html: string): string {
   return doc.body.innerHTML;
 }
 
-export function markdownToHtml(markdown: string): string {
-  const html = marked.parse(markdown, { gfm: true, async: false });
+export function markdownToHtml(markdown: string, { breaks = false } = {}): string {
+  const html = marked.parse(markdown, { gfm: true, breaks, async: false });
   return markdownTaskLists(typeof html === "string" ? html : "");
 }

@@ -43,7 +43,7 @@ beforeAll(() => {
   });
 });
 
-function setup(content = "<p>Start</p>") {
+function setup(content = "<p>Start</p>", onMarkdownMessage = vi.fn()) {
   editor = new Editor({
     extensions: createEditorExtensions(),
     content,
@@ -52,7 +52,7 @@ function setup(content = "<p>Start</p>") {
 
   render(
     <>
-      <EditorToolbar editor={instance} disabled={false} />
+      <EditorToolbar editor={instance} disabled={false} onMarkdownMessage={onMarkdownMessage} />
       <EditorContent editor={instance} />
     </>
   );
@@ -64,6 +64,63 @@ afterEach(() => {
   cleanup();
   editor?.destroy();
   editor = null;
+});
+
+describe("Format Markdown", () => {
+  const button = () => screen.getByRole("button", { name: "Format Markdown" });
+
+  it("formats a raw Markdown note in place and undoes the change in one step", async () => {
+    const raw = "<p>## Plan</p><p></p><p>- [x] Done</p><p>- [ ] Next</p>" +
+      "<p></p><p>| Key | Value |</p><p>| --- | --- |</p><p>| A | B |</p>";
+    const instance = setup(raw);
+    const user = userEvent.setup();
+    await user.click(button());
+
+    expect(instance.view.dom.querySelector("h2")?.textContent).toBe("Plan");
+    const tasks = [...instance.view.dom.querySelectorAll<HTMLInputElement>("ul input")];
+    expect(tasks.map((task) => task.checked)).toEqual([true, false]);
+    expect(tableDimensions(instance)).toEqual({ rows: 2, columns: 2 });
+    instance.commands.undo();
+    expect(instance.getHTML()).toBe(raw);
+  });
+
+  it("formats a raw selection and preserves rich text around it", async () => {
+    const instance = setup("<p><em>Before</em> **bold** <em>after</em></p>");
+    instance.commands.setTextSelection({ from: 8, to: 16 });
+    await userEvent.setup().click(button());
+    expect(instance.getHTML()).toBe("<p><em>Before</em> <strong>bold</strong> <em>after</em></p>");
+  });
+
+  it("keeps a mixed note intact and asks for a raw selection", async () => {
+    const raw = "<h2>Existing heading</h2><p>**bold**</p>";
+    const onMarkdownMessage = vi.fn();
+    const instance = setup(raw, onMarkdownMessage);
+    await userEvent.setup().click(button());
+    expect(instance.getHTML()).toBe(raw);
+    expect(onMarkdownMessage).toHaveBeenCalledWith(
+      "Select the raw Markdown you want to format."
+    );
+  });
+
+  it("keeps ordinary paragraphs intact and reports when there is no Markdown", async () => {
+    const raw = "<p>First line</p><p>Second line</p>";
+    const onMarkdownMessage = vi.fn();
+    const instance = setup(raw, onMarkdownMessage);
+    await userEvent.setup().click(button());
+    expect(instance.getHTML()).toBe(raw);
+    expect(onMarkdownMessage).toHaveBeenCalledWith("No Markdown formatting found.");
+  });
+
+  it("leaves Markdown literal during normal paste", () => {
+    const instance = setup("<p></p>");
+    fireEvent.paste(instance.view.dom, {
+      clipboardData: {
+        files: [],
+        getData: (type: string) => type === "text/plain" ? "## Plan" : "",
+      },
+    });
+    expect(instance.getHTML()).toBe("<p>## Plan</p>");
+  });
 });
 
 afterAll(() => {
@@ -166,154 +223,5 @@ describe("EditorToolbar tables", () => {
 
     expect(screen.queryByRole("button", { name: "Add row below" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete current row" })).toBeNull();
-  });
-});
-
-function paste(instance: Editor, plain: string, html = "", files: File[] = []) {
-  fireEvent.paste(instance.view.dom, {
-    clipboardData: {
-      files,
-      getData: (type: string) => {
-        if (type === "text/plain") return plain;
-        if (type === "text/html") return html;
-        return "";
-      },
-    },
-  });
-}
-
-describe("Markdown paste", () => {
-  it("formats Markdown blocks and undoes the paste separately from typing", () => {
-    const instance = setup("<p></p><p></p><p>Keep this</p>");
-    instance.commands.insertContent("Intro");
-    instance.commands.setTextSelection(8);
-    const before = instance.getHTML();
-    paste(instance, [
-      "## Plan",
-      "",
-      "- [x] Done",
-      "- [ ] Next",
-      "",
-      "| Key | Value |",
-      "| --- | --- |",
-      "| A | B |",
-      "",
-      "```js",
-      "const value = 1;",
-      "```",
-    ].join("\n"));
-
-    expect(instance.getHTML()).toContain("<h2>Plan</h2>");
-    expect(instance.getHTML()).toContain('data-checked="true"');
-    expect(instance.getHTML()).toContain('data-checked="false"');
-    expect(instance.getHTML()).toContain("<table");
-    expect(instance.getHTML()).toContain("<pre><code");
-    expect(instance.getHTML()).toContain("<p>Keep this</p>");
-    instance.commands.undo();
-    expect(instance.getHTML()).toBe(before);
-  });
-
-  it("preserves rich HTML and leaves ambiguous plain text alone", () => {
-    const instance = setup("<p></p>");
-    paste(instance, "# Heading", '<p data-pm-slice="1 1 []"><em>Rich text</em></p>');
-    expect(instance.getHTML()).toBe("<p><em>Rich text</em></p>");
-    instance.commands.setContent("<p></p>");
-    paste(instance, "#1234");
-    expect(instance.getHTML()).toBe("<p>#1234</p>");
-  });
-
-  it("keeps Markdown literal in code blocks", () => {
-    const instance = setup("<pre><code></code></pre>");
-    paste(instance, "# Literal");
-    expect(instance.view.dom.querySelector("pre")?.textContent).toBe("# Literal");
-  });
-
-  it("keeps nested checklists inside an ordinary bullet", () => {
-    const instance = setup("<p></p>");
-    paste(instance, "- Section\n  - [x] Done\n  - [ ] Next");
-    const section = instance.view.dom.querySelector(".tiptap > ul > li");
-    expect(section?.getAttribute("data-type")).toBeNull();
-    expect(section?.querySelector("p")?.textContent).toBe("Section");
-    expect(section?.querySelectorAll('ul[data-type="taskList"] input')).toHaveLength(2);
-    expect(section?.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
-  });
-
-  it("keeps the order and checked state when bullets and tasks are mixed", () => {
-    const instance = setup("<p></p>");
-    paste(instance, "- Before\n- [x] Done\n- [ ] Next\n- After");
-    const lists = Array.from(instance.view.dom.querySelectorAll(".tiptap > ul"));
-    const items = lists.map((list) =>
-      Array.from(list.querySelectorAll("li p"), (paragraph) => paragraph.textContent)
-    );
-    expect(items).toEqual([["Before"], ["Done", "Next"], ["After"]]);
-    expect(lists[1]?.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
-  });
-
-  const copiedTableLines = [
-    "## Plan",
-    "",
-    "| Key | Value |",
-    "| --- | --- |",
-    "| A | B |",
-  ];
-  function copyExistingMarkdown(instance: Editor) {
-    instance.commands.selectAll();
-    const { dom, text } = instance.view.serializeForClipboard(instance.state.selection.content());
-    return { html: `<meta charset="utf-8">${dom.innerHTML}`, text };
-  }
-
-  it("formats raw Markdown copied from a Folio note without splitting its table", () => {
-    const instance = setup(copiedTableLines.map((line) => `<p>${line}</p>`).join(""));
-    const { html, text } = copyExistingMarkdown(instance);
-    instance.commands.deleteSelection();
-    paste(instance, text, html);
-    expect(instance.view.dom.querySelector("h2")?.textContent).toBe("Plan");
-    expect(tableDimensions(instance)).toEqual({ rows: 2, columns: 2 });
-  });
-
-  it("preserves table rows when existing Markdown is pasted into the dialog", async () => {
-    const instance = setup(copiedTableLines.map((line) => `<p>${line}</p>`).join(""));
-    const { html, text } = copyExistingMarkdown(instance);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Paste as Markdown" }));
-    fireEvent.paste(screen.getByRole("textbox", { name: "Markdown" }), {
-      clipboardData: {
-        files: [],
-        getData: (type: string) => {
-          if (type === "text/plain") return text;
-          if (type === "text/html") return html;
-          return "";
-        },
-      },
-    });
-    await user.click(screen.getByRole("button", { name: "Insert" }));
-    expect(instance.view.dom.querySelector("h2")?.textContent).toBe("Plan");
-    expect(tableDimensions(instance)).toEqual({ rows: 2, columns: 2 });
-    expect(instance.getText()).not.toContain("| --- |");
-  });
-
-  it("lets a clipboard file reach the attachment paste handler", () => {
-    const instance = setup("<p></p>");
-    const image = new File(["image"], "photo.png", { type: "image/png" });
-    const onPaste = vi.fn();
-    instance.view.dom.parentElement?.addEventListener("paste", onPaste);
-    paste(instance, "# Image caption", "", [image]);
-    expect(onPaste).toHaveBeenCalledOnce();
-    expect(instance.view.dom.querySelector("h1")).toBeNull();
-  });
-
-  it("focuses the paste field and inserts inline Markdown over the selection", async () => {
-    const instance = setup("<p>Before plain after</p>");
-    instance.commands.setTextSelection({ from: 8, to: 13 });
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Paste as Markdown" }));
-    const input = screen.getByRole("textbox", { name: "Markdown" });
-    expect(document.activeElement).toBe(input);
-    expect((screen.getByRole("button", { name: "Insert" }) as HTMLButtonElement).disabled)
-      .toBe(true);
-    await user.paste('**bold** <script>bad()</script>');
-    await user.click(screen.getByRole("button", { name: "Insert" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(instance.getHTML()).toBe("<p>Before <strong>bold</strong> after</p>");
   });
 });

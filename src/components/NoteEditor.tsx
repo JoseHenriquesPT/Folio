@@ -1016,7 +1016,11 @@ export default function NoteEditor({
             rows leave behind and is the one bar that never goes away. View
             mode hides it entirely; the note becomes a reading page. */}
         {mode === "edit" && canEdit ? (
-          <EditorToolbar editor={editor} disabled={actionBusy} />
+          <EditorToolbar
+            editor={editor}
+            disabled={actionBusy}
+            onMarkdownMessage={(message) => toast.push(message, "info")}
+          />
         ) : null}
 
         <div className="editor-content">
