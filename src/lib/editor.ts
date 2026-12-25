@@ -8,6 +8,7 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, Selection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import StarterKit from "@tiptap/starter-kit";
+import { MarkdownPaste } from "./markdownPaste";
 
 export interface EditorExtensionOptions {
   /**
@@ -145,6 +146,7 @@ export function createEditorExtensions(
       },
     }),
     EmptyMiddleListItem,
+    MarkdownPaste,
     Placeholder.configure({ placeholder: "Start writing…" }),
     TaskList,
     // TipTap v3's task-item node view builds the li without data-type, so the

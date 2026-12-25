@@ -1482,6 +1482,8 @@ CSP, no-cache and the deep route intact.
 
 ### Phase 7 acceptance still open (2026-12-19)
 
+Markdown paste is implemented. Clear Markdown in plain-text clipboard data formats on paste outside code blocks. The editor toolbar's Paste as Markdown action accepts snippets through a text field. A 390×844 Chromium run exercised the touch action, formatted insertion, Undo, rich-text paste, and clipboard image delivery to the attachment handler.
+
 - Run the production smoke test with both accounts. Verify sign-in, read and edit shares, revocation, conflict handling, and reading-mode checkboxes for editable versus read-only notes. Verify the supported single-note and vault exports with attachments and the JSON backup.
 - On real iOS and Android devices, install and reopen the PWA. Verify safe areas, keyboard-open scrolling, toolbar and attachment behavior, table insertion and row controls, and notebook long-press and dialog focus. The notebook drawer's dialog-close focus issue remains open on phones.
 - Finish the accessibility pass at phone, tablet, and desktop widths. Check keyboard navigation, focus visibility and return, labels, AA contrast, and reduced motion.

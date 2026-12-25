@@ -2,7 +2,9 @@ import { isInTable, selectedRect } from "@tiptap/pm/tables";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useState, type ReactNode } from "react";
 import type { LinkChoice } from "../lib/linkUrl";
+import { insertMarkdown } from "../lib/markdownPaste";
 import LinkDialog from "./LinkDialog";
+import MarkdownPasteDialog from "./MarkdownPasteDialog";
 import TableDialog from "./TableDialog";
 
 function ToolButton({
@@ -44,6 +46,7 @@ export default function EditorToolbar({
   const [linkPromptOpen, setLinkPromptOpen] = useState(false);
   const [linkInitialValue, setLinkInitialValue] = useState("");
   const [tableDialogOpen, setTableDialogOpen] = useState(false);
+  const [markdownDialogOpen, setMarkdownDialogOpen] = useState(false);
 
   const state = useEditorState({
     editor,
@@ -103,6 +106,15 @@ export default function EditorToolbar({
       .run();
   }
 
+  function applyMarkdown(markdown: string): boolean {
+    if (!editor || editor.isDestroyed || disabled || !insertMarkdown(editor.view, markdown)) {
+      return false;
+    }
+    setMarkdownDialogOpen(false);
+    editor.commands.focus();
+    return true;
+  }
+
   const disabledAll = disabled || !editor || !state;
 
   return (
@@ -132,6 +144,18 @@ export default function EditorToolbar({
             onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()}
           >
             H3
+          </ToolButton>
+        </div>
+
+        <span className="toolbar-divider" aria-hidden="true" />
+
+        <div className="toolbar-group">
+          <ToolButton
+            label="Paste as Markdown"
+            disabled={disabledAll}
+            onClick={() => setMarkdownDialogOpen(true)}
+          >
+            Paste as Markdown
           </ToolButton>
         </div>
 
@@ -292,6 +316,12 @@ export default function EditorToolbar({
         onClose={() => setTableDialogOpen(false)}
         onInsert={insertTable}
       />
+      {markdownDialogOpen && (
+        <MarkdownPasteDialog
+          onClose={() => setMarkdownDialogOpen(false)}
+          onInsert={applyMarkdown}
+        />
+      )}
     </>
   );
 }

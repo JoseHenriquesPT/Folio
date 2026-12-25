@@ -171,7 +171,7 @@ function markdownTaskLists(html: string): string {
 
   for (const item of Array.from(doc.querySelectorAll("li"))) {
     const checkbox = item.querySelector('input[type="checkbox"]');
-    if (!checkbox) continue;
+    if (!checkbox || checkbox.closest("li") !== item) continue;
 
     item.setAttribute("data-type", "taskItem");
     item.setAttribute(
@@ -188,8 +188,10 @@ function markdownTaskLists(html: string): string {
 
     if (!Array.from(item.children).some((child) => child.tagName === "P")) {
       const paragraph = doc.createElement("p");
-      while (item.firstChild) paragraph.append(item.firstChild);
-      item.append(paragraph);
+      while (item.firstChild && !["UL", "OL"].includes(item.firstChild.nodeName)) {
+        paragraph.append(item.firstChild);
+      }
+      item.prepend(paragraph);
     }
 
     for (const paragraph of Array.from(item.children)) {
@@ -211,9 +213,26 @@ function markdownTaskLists(html: string): string {
 
   for (const list of Array.from(doc.querySelectorAll("ul"))) {
     const items = Array.from(list.children).filter((child) => child.tagName === "LI");
-    if (items.every((item) => item.getAttribute("data-type") === "taskItem")) {
+    const isTask = (item: Element) => item.getAttribute("data-type") === "taskItem";
+    if (!items.some(isTask)) continue;
+    if (items.every(isTask)) {
       list.setAttribute("data-type", "taskList");
+      continue;
     }
+
+    // TipTap requires task lists and ordinary bullet lists to have separate
+    // wrappers. Keep consecutive items together and preserve their order.
+    let group: HTMLElement | null = null;
+    for (const item of items) {
+      const type = isTask(item) ? "taskList" : null;
+      if (!group || group.getAttribute("data-type") !== type) {
+        group = doc.createElement("ul");
+        if (type) group.setAttribute("data-type", type);
+        list.before(group);
+      }
+      group.append(item);
+    }
+    list.remove();
   }
 
   return doc.body.innerHTML;

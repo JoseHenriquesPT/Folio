@@ -472,6 +472,22 @@
   background: var(--line);
 }
 
+.markdown-paste-form {
+  display: grid;
+  gap: 12px;
+}
+
+.markdown-paste-form textarea {
+  width: 100%;
+  min-height: 80px;
+  padding: 10px;
+  resize: vertical;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 16px;
+}
+
 /* The scroller holds the whole note, title rows included, so the text gutters
    belong to the content wrapper instead: the scroller must not inset the rows
    that scroll away with the note. iOS must not rubber-band the page behind the
