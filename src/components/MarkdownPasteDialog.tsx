@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ClipboardEvent, type FormEvent } from "react";
+import { readCopiedMarkdown } from "../lib/markdownPaste";
 import Modal from "./Modal";
 
 export default function MarkdownPasteDialog({
@@ -10,6 +11,18 @@ export default function MarkdownPasteDialog({
 }) {
   const [markdown, setMarkdown] = useState("");
   const [error, setError] = useState("");
+
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    event.stopPropagation();
+    const textarea = event.currentTarget;
+    const text = readCopiedMarkdown(event.clipboardData.getData("text/html"), textarea.ownerDocument);
+    if (text === null) return;
+
+    event.preventDefault();
+    textarea.setRangeText(text, textarea.selectionStart, textarea.selectionEnd, "end");
+    setMarkdown(textarea.value);
+    setError("");
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,7 +42,7 @@ export default function MarkdownPasteDialog({
           spellCheck={false}
           data-initial-focus
           value={markdown}
-          onPaste={(event) => event.stopPropagation()}
+          onPaste={paste}
           onChange={(event) => {
             setMarkdown(event.target.value);
             setError("");

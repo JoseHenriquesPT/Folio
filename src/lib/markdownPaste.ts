@@ -24,6 +24,36 @@ function isMarkdownBlock(token: Token): boolean {
   }
 }
 
+export function readCopiedMarkdown(html: string, document: Document): string | null {
+  if (!html.includes("data-pm-slice")) return null;
+
+  const template = document.createElement("template");
+  template.innerHTML = html.replace(/^(?:\s*<meta\b[^>]*>)+/i, "").trim();
+  const { content } = template;
+  const slice = content.firstElementChild?.getAttribute("data-pm-slice");
+  if (!slice || !/^\d+ \d+ \[\]$/.test(slice)) return null;
+
+  // ProseMirror puts two newlines between paragraphs in its plain-text
+  // clipboard flavor. Here each paragraph was one line of Markdown.
+  const lines: string[] = [];
+  for (const paragraph of content.childNodes) {
+    if (!(paragraph instanceof HTMLElement) || paragraph.tagName !== "P") return null;
+    if (paragraph.getAttributeNames().some((name) => name !== "data-pm-slice")) return null;
+    let line = "";
+    for (const child of paragraph.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        line += child.textContent;
+      } else if (child instanceof HTMLBRElement && !child.attributes.length) {
+        line += "\n";
+      } else {
+        return null;
+      }
+    }
+    lines.push(line);
+  }
+  return lines.join("\n");
+}
+
 export function insertMarkdown(view: EditorView, markdown: string): boolean {
   if (!view.editable || !markdown.trim()) return false;
 
@@ -58,14 +88,17 @@ export const MarkdownPaste = Extension.create({
             if (
               !clipboard ||
               clipboard.files.length ||
-              clipboard.getData("text/html") ||
               $from.parent.type.spec.code ||
               $to.parent.type.spec.code
             ) {
               return false;
             }
 
-            const text = clipboard.getData("text/plain");
+            const html = clipboard.getData("text/html");
+            const text = html
+              ? readCopiedMarkdown(html, view.dom.ownerDocument)
+              : clipboard.getData("text/plain");
+            if (!text) return false;
             return marked.lexer(text, { gfm: true }).some(isMarkdownBlock) &&
               insertMarkdown(view, text);
           },

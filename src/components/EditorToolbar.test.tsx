@@ -215,7 +215,7 @@ describe("Markdown paste", () => {
 
   it("preserves rich HTML and leaves ambiguous plain text alone", () => {
     const instance = setup("<p></p>");
-    paste(instance, "# Heading", "<p><em>Rich text</em></p>");
+    paste(instance, "# Heading", '<p data-pm-slice="1 1 []"><em>Rich text</em></p>');
     expect(instance.getHTML()).toBe("<p><em>Rich text</em></p>");
     instance.commands.setContent("<p></p>");
     paste(instance, "#1234");
@@ -247,6 +247,49 @@ describe("Markdown paste", () => {
     );
     expect(items).toEqual([["Before"], ["Done", "Next"], ["After"]]);
     expect(lists[1]?.querySelector<HTMLInputElement>("input")?.checked).toBe(true);
+  });
+
+  const copiedTableLines = [
+    "## Plan",
+    "",
+    "| Key | Value |",
+    "| --- | --- |",
+    "| A | B |",
+  ];
+  function copyExistingMarkdown(instance: Editor) {
+    instance.commands.selectAll();
+    const { dom, text } = instance.view.serializeForClipboard(instance.state.selection.content());
+    return { html: `<meta charset="utf-8">${dom.innerHTML}`, text };
+  }
+
+  it("formats raw Markdown copied from a Folio note without splitting its table", () => {
+    const instance = setup(copiedTableLines.map((line) => `<p>${line}</p>`).join(""));
+    const { html, text } = copyExistingMarkdown(instance);
+    instance.commands.deleteSelection();
+    paste(instance, text, html);
+    expect(instance.view.dom.querySelector("h2")?.textContent).toBe("Plan");
+    expect(tableDimensions(instance)).toEqual({ rows: 2, columns: 2 });
+  });
+
+  it("preserves table rows when existing Markdown is pasted into the dialog", async () => {
+    const instance = setup(copiedTableLines.map((line) => `<p>${line}</p>`).join(""));
+    const { html, text } = copyExistingMarkdown(instance);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Paste as Markdown" }));
+    fireEvent.paste(screen.getByRole("textbox", { name: "Markdown" }), {
+      clipboardData: {
+        files: [],
+        getData: (type: string) => {
+          if (type === "text/plain") return text;
+          if (type === "text/html") return html;
+          return "";
+        },
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Insert" }));
+    expect(instance.view.dom.querySelector("h2")?.textContent).toBe("Plan");
+    expect(tableDimensions(instance)).toEqual({ rows: 2, columns: 2 });
+    expect(instance.getText()).not.toContain("| --- |");
   });
 
   it("lets a clipboard file reach the attachment paste handler", () => {
